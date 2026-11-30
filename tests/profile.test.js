@@ -94,6 +94,62 @@ test("player summaries contain actual activity and remove voided-only game recor
   assert.deepEqual((await call(null, "GET", path)).records, []);
 });
 
+test("football, Smash and doubles profiles use accepted scores for sport-specific stats", async (t) => {
+  const { users, call } = await setup(t);
+  const [a, b, c, d] = users.map((user) => user.player_id);
+  const record = (game, format = "singles") =>
+    call(null, "GET", `/api/players/${b}/record?game=${game}&format=${format}`);
+  const submit = (game, score, sides, format = "singles") =>
+    call(0, "POST", `/api/games/${game}/matches`, { score, sides, format });
+  const accept = (match) =>
+    call(0, "POST", `/api/matches/${match.id}/accept`, { revision: 1 });
+
+  const club = async (name, code) => {
+    await call(0, "POST", "/api/teams/eafc27", { name, code, overall: 80 });
+    return (await call(null, "GET", `/api/teams/eafc27?q=${code}`)).rows[0].id;
+  };
+  const home = await club("Cobalt", "CBT"),
+    visitor = await club("Scarlet", "SCL");
+  await accept(await submit("eafc27", { a: 4, b: 2, teamA: home, teamB: visitor }, [[b], [c]]));
+  await accept(await submit("eafc27", { a: 2, b: 2, teamA: visitor, teamB: home, pens: [7, 6] }, [[c], [b]]));
+  await submit("eafc27", { a: 9, b: 0, teamA: visitor, teamB: home }, [[b], [c]]);
+  const football = await record("eafc27");
+  assert.deepEqual(
+    [football.goals_for, football.goals_against, football.goal_difference],
+    [6, 4, 2],
+  );
+  assert.deepEqual(football.teams.map(({ id, appearances }) => [id, appearances]), [[home, 2]]);
+
+  const game = (a, b, fighters, extra) => ({ a, b, fighters, stage: "Battlefield", ...extra });
+  await accept(await submit("smash", { bestOf: 3, games: [
+    game(3, 1, ["Mario", "Link"]),
+    game(2, 3, ["Samus", "Link"]),
+    game(2, 2, ["1", "Link"], { suddenDeath: true, winner: 0 }),
+  ] }, [[b], [c]]));
+  await accept(await submit("smash", { bestOf: 1, games: [
+    game(6, 1, ["Mario", "Link", "Zelda", "Samus"]),
+  ] }, [[a, c], [d, b]], "doubles"));
+  const smash = await record("smash");
+  assert.deepEqual(smash.games, { played: 3, w: 2, l: 1 });
+  assert.deepEqual(smash.fighters.map(({ name, appearances, w, l }) => [name, appearances, w, l]), [
+    ["Mario", 2, 2, 0], ["Samus", 1, 0, 1],
+  ]);
+  assert.deepEqual((await record("smash", "doubles")).fighters.map(({ name }) => name), ["Samus"]);
+
+  for (const sport of ["tennis", "pickleball"]) {
+    const score = sport === "tennis"
+      ? { bestOf: 1, games: [{ a: 6, b: 3 }] }
+      : { bestOf: 1, target: 11, games: [{ a: 11, b: 7 }] };
+    await accept(await submit(sport, score, [[b, c], [a, d]], "doubles"));
+    await accept(await submit(sport, score, [[a, d], [c, b]], "doubles"));
+    await accept(await submit(sport, score, [[b, a], [c, d]], "doubles"));
+    await submit(sport, score, [[b, d], [a, c]], "doubles");
+    const { partners } = await record(sport, "doubles");
+    assert.deepEqual(partners.map(({ id, appearances }) => [id, appearances]), [[c, 2], [a, 1]]);
+    assert.equal((await record(sport)).partners, undefined);
+  }
+});
+
 test("established peaks begin at match eight, exclude earlier highs, and migrate without changing Elo", async (t) => {
   const { app, users, call, match } = await setup(t);
   const matches = [];

@@ -107,6 +107,18 @@
 .profile-game-card .link-arrow {
   margin-top: auto;
 }
+#player-teams .team-usage > b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.player-usage-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+#player-teams .player-partner-usage {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .profile-game-header {
   display: flex;
   align-items: center;

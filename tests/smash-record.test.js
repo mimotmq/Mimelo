@@ -165,6 +165,7 @@ test("Smash roster, inherited picks, sudden death, doubles and corrections on de
     assert.match(await pick(2, "fighter0").innerText(), /Pyra\/Mythra/);
     await page.locator("#field-score0a").fill("3");
     await page.locator("#field-score0b").fill("1");
+    await page.locator("#jv0").check();
     await page.locator("#field-bestOf").selectOption("5");
     assert.equal(await page.locator("#field-score0a").inputValue(), "3");
     assert.match(await pick(4, "fighter0").innerText(), /Pyra\/Mythra/);
@@ -183,6 +184,7 @@ test("Smash roster, inherited picks, sudden death, doubles and corrections on de
     assert.equal(await page.locator('[name="sd-winner1"]:checked').count(), 0);
     await page.locator("#field-score1b").fill("2");
     await page.locator('[name="sd-winner1"][value="0"]').check();
+    await choose(1, "stage", "Final Destination");
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -218,7 +220,30 @@ test("Smash roster, inherited picks, sudden death, doubles and corrections on de
       "Pyra/Mythra",
       "Pokémon Trainer",
     ]);
-    assert.equal(saved.games[1].stage, "Battlefield");
+    assert.equal(saved.games[1].stage, "Final Destination");
+    const board = page.locator("dialog[open] .match-overview-score .smash-scoreboard");
+    const firstStage = board.getByRole("button", { name: "Stage for game 1" });
+    const secondStage = board.getByRole("button", { name: "Stage for game 2" });
+    assert.equal(await board.locator(".smash-stage-readout").innerText(), "Game 1 · Battlefield");
+    await secondStage.press("Enter");
+    assert.equal(await board.locator(".smash-stage-readout").innerText(), "Game 2 · Final Destination");
+    assert.equal(await firstStage.getAttribute("aria-pressed"), "false");
+    assert.equal(await secondStage.getAttribute("aria-pressed"), "true");
+    await firstStage.click();
+    assert.equal(await board.locator(".smash-stage-readout").innerText(), "Game 1 · Battlefield");
+    const counts = board.locator(".smash-stock-count:has(.jv)");
+    assert.equal(await counts.textContent(), "3JV3");
+    assert(await counts.evaluate((count) => {
+      const cell = count.closest(".tennis-score-cell");
+      const other = cell.closest(".tennis-score-row").nextElementSibling
+        .querySelector(".smash-stock-count");
+      const value = count.firstElementChild.getBoundingClientRect();
+      const opponent = other.firstElementChild.getBoundingClientRect();
+      const marker = count.querySelector("sup").getBoundingClientRect();
+      const center = ({ left, width }) => left + width / 2;
+      return Math.abs(center(value) - center(opponent)) < 1 &&
+        marker.left >= value.right && Math.abs(marker.top - value.top) < 5;
+    }), "JV is beside the winning stock count without moving either number");
     await visit("&edit=" + id);
     assert.equal(
       await page.locator('[name="sd-winner1"][value="0"]').isChecked(),

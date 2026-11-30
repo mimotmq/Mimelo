@@ -314,6 +314,12 @@ APP.run(async () => {
       elimination: $("#comp-elimination").value,
       format: $("#field-competition-format").value,
       defaultBestOf: Number($("#field-competition-best").value),
+      target: Number($("#field-competition-target")?.value || 11),
+      thirdPlace: thirdPlace.checked,
+      bracketEntrants: kind() === "knockout" ? n
+        : kind() === "league" ? Number($("#comp-playoff-count").value)
+          : Number($("#comp-group-count").value) * Number($("#comp-advance").value) +
+            Number($("#field-extra-count").value || 0),
     };
     bestOfStages.update(scoringSettings);
     aggregate.update(scoringSettings);

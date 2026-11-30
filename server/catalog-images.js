@@ -56,19 +56,24 @@ function linkBadge(db, team, id) {
 
 // Old match scores store names. Resolve those to the same stable catalog IDs
 // used by uploads without rewriting historical score or approval records.
+function resolveSmashMedia(db, kind, value) {
+  const entry = smashEntries(kind).find(
+    (item) => item.name === value || String(item.id) === String(value),
+  );
+  return entry
+    ? withSmashImage(db, kind, entry)
+    : { name: String(value || "Unknown"), image: null };
+}
+
+export function smashFighter(db, value) {
+  return resolveSmashMedia(db, "fighter", value);
+}
+
 export function smashMedia(db, score) {
-  const resolve = (kind, value) => {
-    const entry = smashEntries(kind).find(
-      (item) => item.name === value || String(item.id) === String(value),
-    );
-    return entry
-      ? withSmashImage(db, kind, entry)
-      : { name: String(value || "Unknown"), image: null };
-  };
   return (score.games || []).map((game) => ({
-    stage: resolve("stage", game.stage),
+    stage: resolveSmashMedia(db, "stage", game.stage),
     fighters: (game.fighters || []).map((name, i) => ({
-      ...resolve("fighter", name),
+      ...smashFighter(db, name),
       player_id: score.fighterPlayers?.[i],
     })),
   }));

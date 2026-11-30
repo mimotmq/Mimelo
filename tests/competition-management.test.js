@@ -429,7 +429,7 @@ test("withdrawal awards become no contests if both seats withdraw, while ordinar
     null,
     true,
   );
-  const players = ["A", "B", "C", "D"].map((name) =>
+  const players = ["A", "B", "C", "D", "E"].map((name) =>
     Number(
       app.db.prepare("INSERT INTO players(name,created) VALUES(?,1)").run(name)
         .lastInsertRowid,
@@ -465,13 +465,31 @@ test("withdrawal awards become no contests if both seats withdraw, while ordinar
     settings: { bestOf: 3, target: 21 },
   });
   const draw = await call("POST", `competitions/${competition.id}/draw`, {});
-  const [a, b, c, d] = draw.entries.map((entry) => entry.id);
+  const [a, b, c, d, e] = draw.entries.map((entry) => entry.id);
   const ab = draw.fixtures.find(
     (f) => [f.a, f.b].includes(a) && [f.a, f.b].includes(b),
   );
   const cd = draw.fixtures.find(
     (f) => [f.a, f.b].includes(c) && [f.a, f.b].includes(d),
   );
+  const againstD = (entry) => draw.fixtures.find(
+    (f) => [f.a, f.b].includes(entry) && [f.a, f.b].includes(d),
+  );
+  await call("POST", `fixtures/${againstD(a).id}/forfeit`, {
+    winner: a,
+    played_at: Date.parse("2024-11-15T12:00:00Z"),
+  });
+  const played = await call("POST", "games/tt/matches", {
+    fixture: againstD(e).id,
+    score: { games: [{ a: 21, b: 11 }, { a: 21, b: 11 }] },
+    played_at: Date.parse("2024-12-02T12:00:00Z"),
+  });
+  await call("POST", `matches/${played.id}/accept`, { revision: 1 });
+  const finalRunStart = Date.parse("2024-12-04T12:00:00Z");
+  await call("POST", `fixtures/${againstD(b).id}/forfeit`, {
+    winner: b,
+    played_at: finalRunStart,
+  });
   const pending = (entry, overrides = {}) =>
     Object.fromEntries(
       draw.fixtures
@@ -503,6 +521,9 @@ test("withdrawal awards become no contests if both seats withdraw, while ordinar
     state.entries.find((entry) => entry.id === c).withdrawnAt,
     withdrawal.created,
   );
+  const withdrawn = state.entries.find((entry) => entry.id === d);
+  assert.equal(withdrawn.withdrawnAt, finalRunStart);
+  assert(withdrawn.withdrawalRecordedAt > finalRunStart);
   assert.equal(state.fixtures.find((f) => f.id === cd.id).no_contest, 0);
   const forfeitingWinner = state.standings[""].find((row) => row.entry === c);
   assert.equal(forfeitingWinner.points_for, 42);
@@ -608,4 +629,41 @@ test("stage best-of overrides flow to fixtures and score validation", async (t) 
     },
   });
   assert.equal(result.score.bestOf, 5);
+
+  const double = await call("POST", "competitions", {
+    game: "tt",
+    kind: "knockout",
+    name: "Double-elimination best-of test",
+    entries: players.slice(0, 4).map((id) => [id]),
+    settings: {
+      elimination: "double",
+      bestOf: 3,
+      bestOfByStage: { semifinal: 1, losersRound1: 1, grandReset: 5 },
+    },
+  });
+  const doublePath = `competitions/${double.id}`;
+  const bracket = await call("POST", `${doublePath}/draw`, {});
+  const indices = Object.fromEntries(bracket.fixtures.map((f) => [f.bestOfKey, f]));
+  assert.equal(indices.losersRound1.bestOf, 1);
+  assert.equal(indices.losersFinal.bestOf, 3);
+  assert.equal(indices.grandFinal.bestOf, 3);
+  assert.equal(indices.grandReset.bestOf, 5);
+  const game = { a: 11, b: 3 };
+  const submitGames = (fixture, games, expected = 200) =>
+    call("POST", "games/tt/matches", { fixture: fixture.id, score: { games } }, expected);
+  const acceptGames = async (fixture, games) => {
+    const result = await submitGames(fixture, games);
+    return call("POST", `matches/${result.id}/accept`, { revision: 1 });
+  };
+  for (const semifinal of bracket.fixtures.filter((f) => f.bestOfKey === "semifinal"))
+    await acceptGames(semifinal, [game]);
+  const settings = { ...double.settings.bestOfByStage, losersFinal: 5 };
+  await call("PATCH", `${doublePath}/best-of`, { bestOfByStage: settings });
+  await call("PATCH", `${doublePath}/best-of`, {
+    bestOfByStage: { ...settings, semifinal: 3 },
+  }, 409);
+  await acceptGames(indices.losersRound1, [game]);
+  await acceptGames(indices.final, [game, game]);
+  await submitGames(indices.losersFinal, [game, game], 400);
+  assert.equal((await submitGames(indices.losersFinal, [game, game, game])).score.bestOf, 5);
 });

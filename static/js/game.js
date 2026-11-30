@@ -600,7 +600,7 @@ APP.run(async () => {
               n,
               UI.count(n, g.kind === "tennis" ? "set" : "game"),
             ]),
-            s.bestOf || 3,
+            fixed?.f.bestOf ?? s.bestOf ?? 3,
           ) +
           (["tt", "pickleball"].includes(g.kind)
             ? select(

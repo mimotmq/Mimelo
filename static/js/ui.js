@@ -669,6 +669,13 @@
           "</div>"
       : "";
   }
+  function smashStockScore(match, game, index, side) {
+    const stocks = side === 0 ? game.a : game.b;
+    const marker = game.winner === side && game.jv
+      ? `<sup class="jv">JV${1 + Math.abs(game.a - game.b)}</sup>`
+      : game.suddenDeath ? "<sup>SD</sup>" : "";
+    return `<span class="match-stock-icons">${fighterIcons(match, index, side)}</span><span class="smash-stock-count"><span>${stocks}</span>${marker}</span>`;
+  }
   function score(m, options = {}) {
     const kind = m.rules?.kind || m.context?.kind || APP.games?.find((g) => g.slug === m.game)?.kind || APP.game?.kind;
     const racquet = ["tennis", "tt", "pickleball"].includes(kind);
@@ -689,6 +696,19 @@
       const cols = s.games.length,
         totalLabel = kind === "tennis" ? "Sets" : "Games",
         playerLabel = options.mini && m.format === "doubles" ? "Pair" : "Player";
+      const stageId = `smash-stage-name-${m.id}`;
+      const stages = options.overview && kind === "smash" ? m.smash_games : null;
+      const firstStage = s.games.findIndex((_, i) => stages?.[i]?.stage?.name);
+      const gameHeadings = s.games.map((_, i) => {
+        const game = i + 1;
+        const stage = stages?.[i]?.stage?.name;
+        return stage
+          ? `<button class="tennis-score-cell smash-stage-trigger" type="button" data-smash-stage="${i}" aria-label="Stage for game ${game}" aria-controls="${stageId}" aria-pressed="${i === firstStage}">${game}</button>`
+          : `<span class="tennis-score-cell">${game}</span>`;
+      }).join("");
+      const stageReadout = firstStage >= 0
+        ? `<p class="smash-stage-readout" id="${stageId}" aria-live="polite">Game ${firstStage + 1} · ${esc(stages[firstStage].stage.name)}</p>`
+        : "";
       const identities = (side) =>
         m.participants
           .filter((player) => player.side === side)
@@ -700,10 +720,10 @@
       const rows = [0, 1]
         .map(
           (n) =>
-            `<div class="tennis-score-row ${m.winner === n ? "match-winner" : ""}"><span class="tennis-score-player"><span title="${side(n)}">${identities(n)}</span></span>${s.games.map((g, i) => `<span class="tennis-score-cell ${g.winner === n ? "set-winner" : ""}">${kind === "smash" ? '<span class="match-stock-icons">' + fighterIcons(m, i, n) + "</span>" : ""}${n === 0 ? g.a : g.b}${g.tb ? "<sup>" + g.tb[n] + "</sup>" : ""}${kind === "smash" && g.winner === n && g.jv ? `<sup class="jv">JV${1 + Math.abs(g.a - g.b)}</sup>` : ""}${g.suddenDeath ? "<sup>SD</sup>" : ""}</span>`).join("")}<span class="tennis-score-total">${n === 0 ? m.a_score : m.b_score}</span></div>`,
+            `<div class="tennis-score-row ${m.winner === n ? "match-winner" : ""}"><span class="tennis-score-player"><span title="${side(n)}">${identities(n)}</span></span>${s.games.map((g, i) => `<span class="tennis-score-cell ${g.winner === n ? "set-winner" : ""}">${kind === "smash" ? smashStockScore(m, g, i, n) : (n === 0 ? g.a : g.b) + (g.tb ? "<sup>" + g.tb[n] + "</sup>" : "")}</span>`).join("")}<span class="tennis-score-total">${n === 0 ? m.a_score : m.b_score}</span></div>`,
         )
         .join("");
-      return `<div class="${kind === "smash" ? "smash-scoreboard" : "tennis-scoreboard"} ${kind === "tt" ? "tt-scoreboard" : ""}" data-score-games="${cols}" style="--tennis-set-count:${cols};--tennis-score-columns:minmax(112px,1.8fr) repeat(${cols},minmax(24px,.4fr)) 30px" aria-label="${esc(kind)} scorecard"><div class="tennis-score-row tennis-score-head"><span>${playerLabel}</span>${s.games.map((_, i) => '<span class="tennis-score-cell">' + (i + 1) + "</span>").join("")}<span class="tennis-score-total-head">${totalLabel}</span></div>${rows}</div>`;
+      return `<div class="${kind === "smash" ? "smash-scoreboard" : "tennis-scoreboard"} ${kind === "tt" ? "tt-scoreboard" : ""}" data-score-games="${cols}" style="--tennis-set-count:${cols};--tennis-score-columns:minmax(112px,1.8fr) repeat(${cols},minmax(24px,.4fr)) 30px" aria-label="${esc(kind)} scorecard"><div class="tennis-score-row tennis-score-head"><span>${playerLabel}</span>${gameHeadings}<span class="tennis-score-total-head">${totalLabel}</span></div>${rows}${stageReadout}</div>`;
     }
     const team = (n) => clubMark(m.teams?.[n]);
     const detail = [
@@ -783,6 +803,15 @@
     d.classList.add("match-overview-dialog");
     $(".dialog-head h2", d).id = "match-overview-title-" + m.id;
     d.setAttribute("aria-labelledby", "match-overview-title-" + m.id);
+    const stageButtons = $$("[data-smash-stage]", d);
+    stageButtons.forEach((button) => {
+      button.onclick = () => {
+        const i = Number(button.dataset.smashStage);
+        for (const control of stageButtons)
+          control.setAttribute("aria-pressed", String(control === button));
+        $(".smash-stage-readout", d).textContent = `Game ${i + 1} · ${m.smash_games[i].stage.name}`;
+      };
+    });
     $$("[data-action]", d).forEach(
       (b) =>
         (b.onclick = async () => {
@@ -892,7 +921,7 @@
     const withdrawn = new Map(
       (c.entries || [])
         .filter((entry) => entry.withdrawn)
-        .map((entry) => [entry.id, entry.withdrawnAt]),
+        .map((entry) => [entry.id, entry]),
     );
     const regularSeasonQualifiers = new Set(c.regularSeasonQualifiers || []);
     const changes = c.qualificationChanges;
@@ -910,12 +939,13 @@
       const title = isWithdrawn ? "Withdrawal note" : "Qualification note";
       const details = [];
       if (isWithdrawn) {
-        const time = withdrawn.get(row.entry);
-        details.push(
-          time
-            ? `${names}’s withdrawal was recorded on ${new Date(time).toLocaleDateString(undefined, { dateStyle: "long" })}.`
-            : `No withdrawal date was recorded for ${names}.`,
-        );
+        const { withdrawnAt, withdrawalRecordedAt } = withdrawn.get(row.entry);
+        if (withdrawnAt != null) {
+          const date = new Date(withdrawnAt).toLocaleDateString(undefined, { dateStyle: "long" });
+          details.push(withdrawnAt === withdrawalRecordedAt
+            ? `${names}’s withdrawal was recorded on ${date}.`
+            : `${names}’s final run of forfeits began on ${date}.`);
+        } else details.push(`No withdrawal date was recorded for ${names}.`);
       }
       if (wasReplaced) {
         details.push(

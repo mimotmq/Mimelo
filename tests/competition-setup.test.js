@@ -255,5 +255,26 @@ test("compact tournament setup and editing save ordered tiebreak rules without d
         ),
       );
     }
+  const entrants = app.db.prepare("SELECT id FROM players ORDER BY id").all();
+  const bracket = await page.evaluate(async (players) => {
+    const c = await APP.api("competitions", {
+      game: "smash",
+      kind: "knockout",
+      name: "Best of five losers final",
+      entries: players.map(({ id }) => [id]),
+      settings: { elimination: "double" },
+    });
+    return APP.api(`competitions/${c.id}/draw`, {});
+  }, entrants);
+  await page.goto(`${base}/competition.html?game=smash&id=${bracket.id}&view=rules`);
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  await page.getByRole("button", { name: "Edit round best-of lengths" }).click();
+  const roundDialog = page.getByRole("dialog", { name: "Round best-of lengths" });
+  await roundDialog.getByLabel("Losers' final", { exact: true }).selectOption("5");
+  await roundDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await roundDialog.waitFor({ state: "detached" });
+  const updated = await page.evaluate((id) => APP.api(`competitions/${id}`), bracket.id);
+  assert.equal(updated.fixtures.find((f) => f.bestOfKey === "losersFinal").bestOf, 5);
+  assert.equal(updated.fixtures.find((f) => f.bestOfKey === "grandFinal").bestOf, 3);
   assert.deepEqual(errors, []);
 });

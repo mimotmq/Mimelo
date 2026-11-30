@@ -38,7 +38,7 @@ APP.run(async () => {
     records.some((r) => r.game === g.slug),
   );
   const filterRow = $("#record-link").closest(".filter-row");
-  const teamsPanel = $("#player-teams").closest(".panel");
+  const usagePanel = $("#player-teams").closest(".panel");
   $$(".notice-card").forEach((el) => {
     el.innerHTML =
       "<h3>Independent records</h3><p>Each game keeps its own ratings and results. Accepted results need a separate admin Elo checkoff.</p>";
@@ -167,8 +167,28 @@ APP.run(async () => {
           : "Established Elo"
         : "Awaiting first Elo checkoff",
     );
-    $("#player-stats").innerHTML =
-      `<div class="player-stat"><b>${book.w} / ${book.l}${game.kind === "fc" ? " / " + book.d : ""}</b><span>Wins / losses${game.kind === "fc" ? " / draws" : ""}</span></div><div class="player-stat"><b>${result.total}</b><span>Recorded ${format} matches</span></div>`;
+    const statistics = [
+      game.kind === "fc"
+        ? [book.w + "–" + book.d + "–" + book.l, "Match W–D–L"]
+        : [book.w + "–" + book.l, "Match W–L"],
+      [result.total, "Recorded " + format + " matches"],
+    ];
+    if (game.kind === "fc") {
+      statistics.push(
+        [book.goals_for, "Goals scored"],
+        [book.goals_against, "Goals conceded"],
+        [UI.rating(book.goal_difference), "Goal difference"],
+      );
+    }
+    if (game.kind === "smash") {
+      statistics.push(
+        [book.games.w + "–" + book.games.l, "Individual game W–L"],
+        [book.games.played, "Individual games played"],
+      );
+    }
+    $("#player-stats").innerHTML = statistics.map(([value, label]) =>
+      `<div class="player-stat"><b>${esc(value)}</b><span>${esc(label)}</span></div>`,
+    ).join("");
     text(
       "#elo-change",
       rating
@@ -224,14 +244,25 @@ APP.run(async () => {
       $("#spark-wrap").innerHTML =
         `<svg viewBox="0 0 700 210" role="img" aria-label="Published Elo history"><line x1="20" y1="180" x2="680" y2="180" stroke="var(--line)"/><polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="3"/><text x="20" y="205" fill="currentColor">${UI.date(history[0].played_at ?? history[0].submitted)}</text></svg>`;
     }
-    teamsPanel.hidden = game.kind !== "fc" || book.teams.length === 0;
-    $("#player-teams").innerHTML = book.teams
-      .map(
-        (team) =>
-          `<div class="team-usage"><span class="monogram">${esc(team.code)}</span><b>${esc(team.name)}</b><span>${UI.count(team.appearances, "match", "matches")}</span></div>`,
-      )
-      .join("");
-    text("#team-count", book.teams.length);
+    const usage = book.partners || book.fighters || book.teams;
+    usagePanel.hidden = !usage.length;
+    if (usage.length) {
+      const fighters = game.kind === "smash";
+      text("#player-usage-title", book.partners ? "Most played with" : fighters ? "Most played characters" : "Most played clubs");
+      text("#player-usage-sub", fighters ? "Appearance and W–L by individual game" : "Accepted matches played");
+      $("#player-teams").innerHTML = usage.map((entry) => {
+        const appearances = fighters
+          ? UI.count(entry.appearances, "game")
+          : UI.count(entry.appearances, "match", "matches");
+        if (book.partners)
+          return `<div class="team-usage player-partner-usage">${UI.playerLink(entry)}<span>${appearances}</span></div>`;
+        const icon = entry.image
+          ? `<img class="player-usage-icon" src="${esc(entry.image)}" alt="" loading="lazy">`
+          : `<span class="monogram" aria-hidden="true">${esc(entry.code || UI.initials(entry.name))}</span>`;
+        const record = fighters ? ` · ${entry.w}–${entry.l}` : "";
+        return `<div class="team-usage">${icon}<b>${esc(entry.name)}</b><span>${appearances}${record}</span></div>`;
+      }).join("");
+    }
     $("#snapshot-body").innerHTML =
       `<div class="summary-meta"><div><span>Game</span><b>${esc(game.name)}</b></div><div><span>Format</span><b>${format}</b></div>${rating && !book.provisional ? `<div><span>Peak</span><b>${UI.peak(rating)}</b></div>` : ""}</div>`;
   }

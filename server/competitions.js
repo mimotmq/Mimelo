@@ -184,6 +184,7 @@ export function fixtureList(db, id) {
   const game = competition?.game,
     rules = json(competition?.settings);
   const finalRound = aggregateFinalRound(db, id, rules);
+  const losersFinal = losersFinalRound(db, id);
   return db
     .prepare(
       "SELECT f.*,m.id AS match_id,m.a_score,m.b_score,m.score,m.forfeit,m.played_at,m.submitted,m.status AS result_status FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided' WHERE f.competition_id=? ORDER BY f.id",
@@ -191,10 +192,13 @@ export function fixtureList(db, id) {
     .all(id)
     .map((f) => {
       const score = f.score ? json(f.score) : null;
+      const bestOfKey = fixtureBestOfKey(rules, f, losersFinal);
       return {
         ...f,
         forfeit: f.forfeited || f.forfeit,
-        bestOf: fixtureBestOf(rules, f),
+        bestOf: fixtureBestOf(rules, f, losersFinal),
+        bestOfKey,
+        bestOfDefault: fixtureBestOf(rules, f, losersFinal, bestOfKey),
         ...(isAggregateFixture(rules, f, finalRound)
           ? { aggregate: true }
           : {}),
@@ -237,24 +241,39 @@ export function isAggregateFixture(settings, fixture, finalRound) {
     settings.aggregateRounds.includes(2 ** (finalRound - fixture.round + 1))
   );
 }
-export function fixtureBestOf(settings, fixture) {
+export function losersFinalRound(db, id) {
+  return db.prepare(
+    "SELECT MAX(round) AS round FROM fixtures WHERE competition_id=? AND pool='L' AND stage='knockout'",
+  ).get(id).round;
+}
+function fixtureBestOfKey(settings, fixture, losersFinal) {
+  if (["league", "group", "tiebreak"].includes(fixture.stage))
+    return `${fixture.stage}Round${fixture.round}`;
+  if (fixture.pool === "L")
+    return fixture.round === losersFinal ? "losersFinal" : `losersRound${fixture.round}`;
+  if (fixture.pool === "G") return fixture.conditional ? "grandReset" : "grandFinal";
+  if (fixture.pool === "P") return "thirdPlace";
+  if (fixture.stage === "knockout") {
+    const lane = settings.elimination === "double" ? "winners" : "knockout";
+    return `${lane}Round${fixture.round}`;
+  }
+  return fixture.stage;
+}
+export function fixtureBestOf(settings, fixture, losersFinal = null, skipKey = null) {
   if (!fixture) return Number(settings.bestOf);
   const overrides = settings.bestOfByStage || {};
-  const key =
-    fixture.stage === "final" && /grand final/i.test(fixture.label)
-      ? "grandFinal"
-      : fixture.stage;
-  const stageFallback = key === "grandFinal" ? "final" : key;
-  const roundKey =
-    fixture.stage === "knockout" && fixture.round
-      ? `knockoutRound${fixture.round}`
-      : null;
-  return Number(
-    (roundKey && overrides[roundKey]) ??
-      overrides[key] ??
-      overrides[stageFallback] ??
-      settings.bestOf,
+  const key = fixtureBestOfKey(settings, fixture, losersFinal);
+  const fallback = [
+    key,
+    ...(key === "losersFinal" ? [`losersRound${fixture.round}`] : []),
+    ...(fixture.stage === "knockout" ? [`knockoutRound${fixture.round}`] : []),
+    ...(key === "grandReset" ? ["grandFinal"] : []),
+    fixture.stage,
+  ];
+  const selected = fallback.find((candidate) =>
+    candidate !== skipKey && overrides[candidate] != null,
   );
+  return Number(selected ? overrides[selected] : settings.bestOf);
 }
 export function settings(body, kind, format) {
   const s = {
@@ -353,19 +372,22 @@ export function settings(body, kind, format) {
     "league",
     "group",
     "knockout",
-    "knockoutRound1",
-    "knockoutRound2",
-    "knockoutRound3",
-    "knockoutRound4",
     "semifinal",
     "final",
+    "thirdPlace",
+    "tiebreak",
+    "losersFinal",
     "grandFinal",
+    "grandReset",
   ]);
   assert(
     s.bestOfByStage &&
       typeof s.bestOfByStage === "object" &&
       !Array.isArray(s.bestOfByStage) &&
-      Object.keys(s.bestOfByStage).every((key) => stageKeys.has(key)),
+      Object.keys(s.bestOfByStage).every((key) =>
+        stageKeys.has(key) ||
+        /^(?:league|group|knockout|tiebreak|winners|losers)Round[1-9]\d{0,2}$/.test(key),
+      ),
     "Choose valid tournament stages for best-of overrides.",
   );
   s.bestOfByStage = Object.fromEntries(
@@ -1080,6 +1102,36 @@ export function locked(db, fixtureId) {
     )
     .get(fixtureId);
 }
+function effectiveWithdrawalDate(fixtures, entry, recordedAt, withdrawalAwards) {
+  let lastPlayed = 0;
+  const datedForfeits = [];
+  for (const fixture of fixtures) {
+    if (
+      fixture.status !== "completed" ||
+      fixture.no_contest ||
+      (fixture.a !== entry && fixture.b !== entry)
+    ) {
+      continue;
+    }
+
+    const datedAt = fixture.played_at ?? fixture.scheduled;
+    if (!fixture.forfeit && fixture.match_id) {
+      lastPlayed = Math.max(lastPlayed, datedAt ?? fixture.submitted ?? 0);
+    } else if (
+      fixture.forfeit &&
+      fixture.loser === entry &&
+      datedAt != null &&
+      (recordedAt == null || datedAt <= recordedAt) &&
+      !withdrawalAwards.has(fixture.id)
+    ) {
+      datedForfeits.push(datedAt);
+    }
+  }
+  // A run of dated forfeits after the last played match can establish when
+  // the seat stopped playing. Administrative awards do not date that run.
+  const finalRun = datedForfeits.filter((date) => date > lastPlayed);
+  return finalRun.length >= 2 ? Math.min(...finalRun) : recordedAt;
+}
 export function serializeCompetition(db, c) {
   const es = entries(db, c.id),
     fs = fixtureList(db, c.id);
@@ -1110,7 +1162,8 @@ export function serializeCompetition(db, c) {
     c.kind === "league" && c.settings.playoffs && prelimComplete
       ? standingsPlan.selected
       : null;
-  const withdrawals = es.some((entry) => entry.withdrawn)
+  const hasWithdrawals = es.some((entry) => entry.withdrawn);
+  const withdrawals = hasWithdrawals
     ? new Map(
         db
           .prepare(
@@ -1120,6 +1173,13 @@ export function serializeCompetition(db, c) {
           .map(({ detail, created }) => [json(detail)?.entry, created]),
       )
     : new Map();
+  const withdrawalAwards = hasWithdrawals
+    ? new Set(
+        db.prepare(
+          "SELECT w.fixture_id FROM withdrawal_awards w JOIN fixtures f ON f.id=w.fixture_id WHERE f.competition_id=?",
+        ).all(c.id).map((award) => award.fixture_id),
+      )
+    : new Set();
   return {
     ...c,
     organizers: db
@@ -1148,11 +1208,17 @@ export function serializeCompetition(db, c) {
       (c.kind === "groups" || c.settings.playoffs)
         ? qualificationChanges(standingsPlan.selected, fs)
         : null,
-    entries: es.map((entry) =>
-      entry.withdrawn
-        ? { ...entry, withdrawnAt: withdrawals.get(entry.id) ?? null }
-        : entry,
-    ),
+    entries: es.map((entry) => {
+      if (!entry.withdrawn) return entry;
+      const withdrawalRecordedAt = withdrawals.get(entry.id) ?? null;
+      return {
+        ...entry,
+        withdrawnAt: effectiveWithdrawalDate(
+          fs, entry.id, withdrawalRecordedAt, withdrawalAwards,
+        ),
+        withdrawalRecordedAt,
+      };
+    }),
     fixtures: fs,
     standings: tables,
     players: es.reduce((n, e) => n + e.players.length, 0),

@@ -161,26 +161,45 @@ export function mountAggregateRounds(root, selected = []) {
   };
 }
 
-export function mountBestOfEditor(root, { values = {} } = {}) {
+function bestOfRoundLabel(key, doubleElimination) {
   const labels = {
     league: "League rounds",
     group: "Group stage",
-    knockout: "Knockout rounds · default",
-    knockoutRound1: "Knockout round 1",
-    knockoutRound2: "Knockout round 2",
-    knockoutRound3: "Knockout round 3",
-    knockoutRound4: "Knockout round 4",
-    semifinal: "Semifinals",
-    final: "Final",
-    grandFinal: "Grand final and reset",
+    knockout: "Knockout rounds",
+    semifinal: doubleElimination ? "Winners semifinals" : "Semifinals",
+    final: doubleElimination ? "Winners final" : "Final",
+    losersFinal: "Losers' final",
+    grandFinal: "Grand final",
+    grandReset: "Grand final reset",
+    thirdPlace: "Third-place match",
+    tiebreak: "Qualification tiebreak",
   };
+  const round = /^(league|group|knockout|winners|losers|tiebreak)Round(\d+)$/.exec(key);
+  if (!round) return labels[key];
+  const prefix = {
+    league: "League round",
+    group: "Group round",
+    knockout: "Knockout round",
+    winners: "Winners round",
+    losers: "Losers round",
+    tiebreak: "Qualification tiebreak round",
+  };
+  return `${prefix[round[1]]} ${round[2]}`;
+}
+
+export function mountBestOfEditor(root, { values = {}, fixtures } = {}) {
   const overrides = { ...values };
   let active = [],
     options = [],
     fallback = 3,
     visible = true,
-    signature = "";
+    signature = "",
+    doubleElimination = false;
   root.classList.add("competition-best-of-editor");
+  const actualRounds = fixtures && Map.groupBy(
+    fixtures.filter((fixture) => !["bye", "cancelled"].includes(fixture.status)),
+    (fixture) => fixture.bestOfKey,
+  );
   function sync() {
     for (const control of root.querySelectorAll("[data-best-of-stage]")) {
       const key = control.dataset.bestOfStage;
@@ -189,26 +208,22 @@ export function mountBestOfEditor(root, { values = {} } = {}) {
     }
   }
   function render() {
+    const open = root.querySelector("details")?.open ?? Boolean(actualRounds);
     root.hidden = !visible;
-    root.innerHTML = `<details><summary>Different best-of lengths by stage</summary><p class="hint">Blank stages use the competition default. Specific knockout rounds override the general knockout setting.</p><div class="competition-best-of-grid">${active
-      .map(
-        (key) =>
-          `<label class="field"><span>${labels[key]}</span><select class="select" data-best-of-stage="${key}" aria-label="${labels[key]}"><option value="">Competition default (${fallback})</option>${options
-            .map(
-              (length) =>
-                `<option value="${length}" ${Number(overrides[key]) === length ? "selected" : ""}>Best of ${length}</option>`,
-            )
-            .join("")}</select></label>`,
-      )
+    root.innerHTML = `<details${open ? " open" : ""}><summary>Best-of lengths by round</summary><p class="hint">Use the default or set a length for a specific round.${actualRounds ? " Rounds with recorded results are locked." : ""}</p><div class="competition-best-of-grid">${active
+      .map((key) => {
+        const fixtures = actualRounds?.get(key);
+        const label = bestOfRoundLabel(key, doubleElimination);
+        const locked = fixtures?.some((fixture) => fixture.match_id);
+        const defaultLength = fixtures?.[0].bestOfDefault ?? fallback;
+        const selected = Number(overrides[key]);
+        return `<label class="field"><span>${label}${locked ? " (locked)" : ""}</span><select class="select" data-best-of-stage="${key}" aria-label="${label}" ${locked ? "disabled" : ""}><option value="">Default (best of ${defaultLength})</option>${options
+          .map((length) =>
+            `<option value="${length}" ${selected === length ? "selected" : ""}>Best of ${length}</option>`,
+          ).join("")}</select></label>`;
+      })
       .join("")}</div></details>`;
   }
-  root.addEventListener("change", (event) => {
-    const control = event.target.closest("[data-best-of-stage]");
-    if (!control) return;
-    const key = control.dataset.bestOfStage;
-    if (control.value) overrides[key] = Number(control.value);
-    else delete overrides[key];
-  });
   function update({
     gameKind,
     kind = "league",
@@ -216,42 +231,40 @@ export function mountBestOfEditor(root, { values = {} } = {}) {
     elimination = "single",
     format = "singles",
     defaultBestOf = 3,
+    target = 11,
+    thirdPlace = false,
+    bracketEntrants = 0,
   }) {
     sync();
-    const nextOptions = bestOfLengths(gameKind, format);
-    const hasKnockout =
-      kind === "groups" ||
-      kind === "knockout" ||
-      (kind === "league" && playoffs);
+    const nextOptions = gameKind === "pickleball" && target !== 11
+      ? [1] : bestOfLengths(gameKind, format);
+    const hasKnockout = kind !== "league" || playoffs;
     const nextActive = [];
-    if (kind === "league") nextActive.push("league");
-    if (kind === "groups") nextActive.push("group");
-    if (hasKnockout)
-      nextActive.push(
-        "knockout",
-        "knockoutRound1",
-        "knockoutRound2",
-        "knockoutRound3",
-        "knockoutRound4",
-        "semifinal",
-        "final",
-      );
-    if (hasKnockout && elimination === "double") nextActive.push("grandFinal");
-    const nextVisible = gameKind !== "fc";
-    const nextSignature = JSON.stringify([
-      nextActive,
-      nextOptions,
-      Number(defaultBestOf) || 3,
-      nextVisible,
-    ]);
+    const double = elimination === "double";
+    const numbered = (prefix, count) =>
+      Array.from({ length: count }, (_, i) => `${prefix}Round${i + 1}`);
+    if (actualRounds) nextActive.push(...actualRounds.keys());
+    else {
+      if (kind === "league") nextActive.push("league");
+      if (kind === "groups") nextActive.push("group");
+      if (kind !== "knockout") nextActive.push("tiebreak");
+      if (hasKnockout) {
+        const rounds = Math.ceil(Math.log2(Math.max(16, bracketEntrants)));
+        nextActive.push("knockout", ...numbered(double ? "winners" : "knockout", rounds - 2), "semifinal", "final");
+        if (double) nextActive.push(
+          ...numbered("losers", 2 * rounds - 3), "losersFinal", "grandFinal", "grandReset",
+        );
+        else if (thirdPlace) nextActive.push("thirdPlace");
+      }
+    }
     active = nextActive;
     options = nextOptions;
     fallback = Number(defaultBestOf) || 3;
-    visible = nextVisible;
+    visible = gameKind !== "fc";
+    doubleElimination = double;
+    const nextSignature = JSON.stringify([active, options, fallback, visible, double]);
     if (signature !== nextSignature) {
       signature = nextSignature;
-      for (const key of Object.keys(overrides))
-        if (!options.includes(Number(overrides[key]))) delete overrides[key];
       render();
     }
   }
@@ -261,7 +274,8 @@ export function mountBestOfEditor(root, { values = {} } = {}) {
       return Object.fromEntries(
         Object.entries(overrides).filter(
           ([key, value]) =>
-            active.includes(key) && options.includes(Number(value)),
+            (actualRounds || active.includes(key) || Object.hasOwn(values, key)) &&
+            options.includes(Number(value)),
         ),
       );
     },

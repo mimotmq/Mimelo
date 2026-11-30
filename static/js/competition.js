@@ -962,6 +962,38 @@ APP.run(async () => {
     await management();
   }
   async function management() {
+    $("#edit-round-lengths")?.remove();
+    if (c.canManage && c.state === "active" && APP.game.kind !== "fc" &&
+        c.fixtures.some((f) => !f.match_id && !["completed", "cancelled", "bye"].includes(f.status))) {
+      const header = $("#cp-rules .panel-head");
+      header.insertAdjacentHTML(
+        "beforeend",
+        button("Edit round best-of lengths", "round-lengths", 'id="edit-round-lengths"'),
+      );
+      $("#edit-round-lengths").onclick = () => {
+        const dialog = UI.formDialog(
+          "Round best-of lengths",
+          '<div data-round-lengths></div>',
+          async () => {
+            await APP.api(`competitions/${id}/best-of`, {
+              bestOfByStage: editor.read(),
+            }, "PATCH");
+            await load();
+          },
+        );
+        const editor = mountBestOfEditor($("[data-round-lengths]", dialog), {
+          values: c.settings.bestOfByStage,
+          fixtures: c.fixtures,
+        });
+        editor.update({
+          gameKind: APP.game.kind,
+          format: c.format,
+          elimination: c.settings.elimination,
+          defaultBestOf: c.settings.bestOf,
+          target: c.settings.target,
+        });
+      };
+    }
     let panel = $("#registration-panel");
     if (!panel) {
       panel = document.createElement("section");
@@ -1415,13 +1447,29 @@ APP.run(async () => {
       );
       function updateRuleFields() {
         const kind = $("#field-kind", ruleDialog).value;
+        const format = $("#field-format", ruleDialog).value;
+        const bestOf = $("#field-bestOf", ruleDialog);
+        const lengths = bestOfLengths(APP.game.kind, format);
+        if ([...bestOf.options].map((option) => Number(option.value)).join() !== lengths.join()) {
+          const current = Number(bestOf.value);
+          bestOf.replaceChildren(...lengths.map((length) =>
+            new Option(String(length), String(length)),
+          ));
+          bestOf.value = lengths.includes(current) ? current : 3;
+        }
         const scoringSettings = {
           gameKind: APP.game.kind,
           kind,
           playoffs: $('[name="playoffs"]', ruleDialog).checked,
           elimination: $("#field-elimination", ruleDialog).value,
-          format: $("#field-format", ruleDialog).value,
-          defaultBestOf: Number($("#field-bestOf", ruleDialog).value),
+          format,
+          defaultBestOf: Number(bestOf.value),
+          target: Number($("#field-target", ruleDialog)?.value || 11),
+          thirdPlace: $('[name="thirdPlace"]', ruleDialog).checked,
+          bracketEntrants: kind === "knockout" ? c.entries.length
+            : kind === "league" ? Number($("#field-playoffCount", ruleDialog).value)
+              : Number($("#field-groupCount", ruleDialog).value) * Number($("#field-advance", ruleDialog).value) +
+                Number($("#field-extraCount", ruleDialog).value || 0),
         };
         bestOfEditor.update(scoringSettings);
         aggregateEditor.update(scoringSettings);

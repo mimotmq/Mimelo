@@ -23,6 +23,7 @@ import { replacePlayer, fixturePlayers } from "./competitions.js";
 import { competitionForecast } from "./competition-forecast.js";
 import { bracketPredictions, saveBracketPrediction, lockBracketPredictions } from "./bracket-predictions.js";
 import { matchContext } from "./match-context.js";
+import { doublesPartners, footballPlayerStats, smashPlayerStats } from "./player-stats.js";
 import {
   openDb,
   json,
@@ -53,6 +54,8 @@ import {
   getCompetition,
   entries,
   fixtureList,
+  fixtureBestOf,
+  losersFinalRound,
   settings,
   addEntry,
   draw,
@@ -606,19 +609,20 @@ export async function createApp(options = {}) {
         "SELECT l.*,m.submitted,m.played_at FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 200",
       )
       .all(id, g.slug, format);
-    const teams =
-      g.kind === "fc"
-        ? db
-            .prepare(
-              "SELECT t.id,t.name,t.code,COUNT(*) appearances FROM teams t JOIN matches m ON t.id=CASE WHEN (SELECT side FROM match_players WHERE match_id=m.id AND player_id=?)=0 THEN json_extract(m.score,'$.teamA') ELSE json_extract(m.score,'$.teamB') END WHERE m.game=? AND m.status='accepted' AND EXISTS(SELECT 1 FROM match_players WHERE match_id=m.id AND player_id=?) GROUP BY t.id ORDER BY appearances DESC LIMIT 10",
-            )
-            .all(id, g.slug, id)
-        : [];
+    const details = g.kind === "fc"
+      ? footballPlayerStats(db, id, g.slug, format)
+      : g.kind === "smash"
+        ? smashPlayerStats(db, id, g.slug, format)
+        : {};
     return {
       rank,
       ...record,
       history,
-      teams,
+      teams: [],
+      ...details,
+      ...(["tennis", "pickleball"].includes(g.kind) && format === "doubles"
+        ? { partners: doublesPartners(db, id, g.slug) }
+        : {}),
       ...ratingProgress(db, g.slug, format, id),
     };
   });
@@ -1225,6 +1229,39 @@ export async function createApp(options = {}) {
         progress(db, { ...c, settings: next });
       audit(db, user, "competition.table", c.id);
       return { ok: true };
+    }),
+  );
+  app.patch("/api/competitions/:id/best-of", async (req) =>
+    tx(() => {
+      const user = signed(req);
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      const kind = game(c.game).kind;
+      assert(kind !== "fc", "This game does not use best-of scoring.");
+      assert(c.state === "active", "This competition is not active.", 409);
+      const values = req.body?.bestOfByStage;
+      assert(values && typeof values === "object" && !Array.isArray(values), "Choose valid best-of overrides.");
+      const { bestOfByStage } = settings(
+        { ...c.settings, bestOfByStage: values }, kind, c.format,
+      );
+      const next = { ...c.settings, bestOfByStage };
+      const finalRound = losersFinalRound(db, c.id);
+      const recorded = db.prepare(
+        `SELECT f.* FROM fixtures f JOIN matches m ON m.fixture_id=f.id
+         WHERE f.competition_id=? AND m.status<>'voided'`,
+      ).all(c.id);
+      assert(
+        recorded.every((fixture) =>
+          fixtureBestOf(c.settings, fixture, finalRound) ===
+          fixtureBestOf(next, fixture, finalRound),
+        ),
+        "Best-of lengths are locked for rounds with recorded results.",
+        409,
+      );
+      db.prepare("UPDATE competitions SET settings=? WHERE id=?")
+        .run(JSON.stringify(next), c.id);
+      audit(db, user, "competition.best-of", c.id);
+      return { bestOfByStage };
     }),
   );
   app.post("/api/competitions/:id/entries", async (req) => {

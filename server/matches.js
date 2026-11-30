@@ -1,6 +1,7 @@
 import {
   fixturePlayers,
   fixtureBestOf,
+  losersFinalRound,
   aggregateFinalRound,
   isAggregateFixture,
 } from "./competitions.js";
@@ -417,7 +418,7 @@ function prepare(db, game, body, user, correction = null) {
   const input = { ...body.score };
   if (g.kind === "tennis") input.surface ??= "Hardcourt";
   if (c) {
-    input.bestOf = fixtureBestOf(c.settings, f);
+    input.bestOf = fixtureBestOf(c.settings, f, losersFinalRound(db, c.id));
     input.target = c.settings.target;
     input.matchTiebreak = c.settings.matchTiebreak;
   }
@@ -687,7 +688,7 @@ export function edit(db, id, body, user, voided = false) {
   if (c)
     score = {
       ...score,
-      bestOf: fixtureBestOf(c.settings, f),
+      bestOf: fixtureBestOf(c.settings, f, losersFinalRound(db, c.id)),
       target: c.settings.target,
       matchTiebreak: c.settings.matchTiebreak,
     };
@@ -838,7 +839,7 @@ export function forfeit(
     );
     recorded = validateScore(kind, c.format, {
       games,
-      bestOf: fixtureBestOf(c.settings, f),
+      bestOf: fixtureBestOf(c.settings, f, losersFinalRound(db, c.id)),
       target: c.settings.target,
       matchTiebreak: c.settings.matchTiebreak,
     });
