@@ -5,7 +5,7 @@ APP.run(async () => {
   if (!me.approved)
     $(".page-head").insertAdjacentHTML(
       "afterend",
-      '<p class="notice-strip">Your account is awaiting site admin approval. You can browse as a spectator until approved.</p>',
+      '<p class="notice-strip">A site admin must approve your account before you can record matches or view profile pictures.</p>',
     );
   $(".breadcrumb").innerHTML =
     '<a href="index.html">Home</a><span class="sep">/</span><span>Your account</span>';

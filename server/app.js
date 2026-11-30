@@ -80,6 +80,16 @@ import {
   preview,
 } from "./matches.js";
 const root = resolve(import.meta.dirname, "..");
+function hideProfilePhotos(value) {
+  if (Array.isArray(value)) return value.map(hideProfilePhotos);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      key === "photo" ? null : hideProfilePhotos(child),
+    ]),
+  );
+}
 export async function createApp(options = {}) {
   const db =
     options.db ||
@@ -155,6 +165,11 @@ export async function createApp(options = {}) {
       }
     }
   });
+  app.addHook("preSerialization", async (req, reply, payload) => {
+    if (req.url.startsWith("/api/") && !req.user?.approved)
+      return hideProfilePhotos(payload);
+    return payload;
+  });
   await app.register(rateLimit, {
     max: 300,
     timeWindow: "1 minute",
@@ -199,8 +214,8 @@ export async function createApp(options = {}) {
   const participant = (req) => {
     const user = signed(req);
     assert(
-      user.approved || user.site_admin,
-      "Your account is awaiting site admin approval. You can browse as a spectator until approved.",
+      user.approved,
+      "Your account needs site admin approval. You can browse as a spectator.",
       403,
     );
     return user;
@@ -237,6 +252,7 @@ export async function createApp(options = {}) {
       secure: process.env.NODE_ENV === "production",
       ...(remember ? { maxAge: duration / 1000 } : {}),
     });
+    req.user = u;
     return { user: publicUser(db, u), csrf };
   }
   app.get("/api/me", async (req) => ({
@@ -1358,7 +1374,7 @@ export async function createApp(options = {}) {
     });
   });
   app.post("/api/competitions/:id/entries/:entry/withdraw", async (req) => {
-    const user = signed(req);
+    const user = participant(req);
     return tx(() => {
       const c = getCompetition(db, req.params.id),
         entry = integer(req.params.entry, 1);
@@ -1733,10 +1749,12 @@ export async function createApp(options = {}) {
     return { ok: true };
   });
   app.post("/api/fixtures/:id/forfeit", async (req) =>
-    tx(() => forfeit(db, req.params.id, req.body.winner, signed(req), req.body)),
+    tx(() =>
+      forfeit(db, req.params.id, req.body.winner, participant(req), req.body),
+    ),
   );
   app.post("/api/fixtures/:id/no-contest", async (req) => {
-    const user = signed(req);
+    const user = participant(req);
     return tx(() => {
       const fixture = db
         .prepare("SELECT * FROM fixtures WHERE id=?")
@@ -1864,7 +1882,11 @@ export async function createApp(options = {}) {
     tx(() => checkoff(db, req.params.id, signed(req), req.body.revision)),
   );
   app.post("/api/matches/:id/forfeit", async (req) =>
-    tx(() => correctKnockoutForfeit(db, req.params.id, req.body.revision, signed(req))),
+    tx(() =>
+      correctKnockoutForfeit(
+        db, req.params.id, req.body.revision, participant(req),
+      ),
+    ),
   );
   app.post("/api/games/:game/elo-checkoff", async (req) => {
     const user = gameAdmin(req, req.params.game);
@@ -1982,18 +2004,24 @@ export async function createApp(options = {}) {
       403,
     );
     const result = playerRows(req.query);
-    result.rows = result.rows.map((p) => ({
-      ...p,
-      site_admin: !!db
-        .prepare("SELECT site_admin FROM accounts WHERE player_id=?")
-        .get(p.id)?.site_admin,
-      admin_of: p.account_id
-        ? db
-            .prepare("SELECT game FROM game_admins WHERE account_id=?")
-            .all(p.account_id)
-            .map((x) => x.game)
-        : [],
-    }));
+    const account = db.prepare(
+      "SELECT site_admin,approved FROM accounts WHERE id=?",
+    );
+    result.rows = result.rows.map((p) => {
+      const roles = account.get(p.account_id);
+      return {
+        ...p,
+        site_admin: !!roles?.site_admin,
+        approved: !!roles?.approved,
+        has_photo: !!p.photo,
+        admin_of: p.account_id
+          ? db
+              .prepare("SELECT game FROM game_admins WHERE account_id=?")
+              .all(p.account_id)
+              .map((x) => x.game)
+          : [],
+      };
+    });
     return result;
   });
   function administeredPlayer(req) {
@@ -2100,6 +2128,23 @@ export async function createApp(options = {}) {
     });
     return { ok: true };
   });
+  app.patch("/api/admin/accounts/:id/approval", async (req) => {
+    const user = site(req),
+      id = integer(req.params.id, 1),
+      { approved } = req.body;
+    assert(typeof approved === "boolean", "Choose whether to approve access.");
+    return tx(() => {
+      const { changes } = db
+        .prepare("UPDATE accounts SET approved=? WHERE id=?")
+        .run(Number(approved), id);
+      assert(changes, "Account not found.", 404);
+      db.prepare(
+        "UPDATE requests SET state=? WHERE account_id=? AND kind='participation' AND state='pending'",
+      ).run(approved ? "approved" : "rejected", id);
+      audit(db, user, "account.approval", id, { approved });
+      return { approved };
+    });
+  });
   app.get("/api/admin/requests", async (req) => {
     site(req);
     return db
@@ -2174,14 +2219,39 @@ export async function createApp(options = {}) {
     cacheControl: true,
     maxAge: 0,
   });
+  const profileUpload = db.prepare("SELECT 1 FROM players WHERE photo=? LIMIT 1");
+  const publicUpload = db.prepare(`
+    SELECT 1 FROM competitions WHERE banner=@url OR trophy=@url
+    UNION ALL SELECT 1 FROM team_badges WHERE image=@url
+    UNION ALL SELECT 1 FROM catalog_images WHERE image=@url
+    LIMIT 1
+  `);
   await app.register(staticPlugin, {
     root: uploads,
     prefix: "/uploads/",
     decorateReply: false,
+    cacheControl: false,
+    allowedPath: (pathname, root, req) => {
+      if (pathname.startsWith("/catalog/")) return true;
+      const url = "/uploads" + pathname;
+      if (profileUpload.get(url)) {
+        req.privateProfilePhoto = true;
+        return !!req.user?.approved;
+      }
+      // Serve legacy public uploads by reference. Old, unreferenced photo
+      // files must stay private even after their player record is removed.
+      return !!publicUpload.get({ url });
+    },
     setHeaders: (reply) => {
       reply.header("Content-Type", "image/webp");
-      reply.header("Cache-Control", "public,max-age=86400");
+      if (!reply.request.privateProfilePhoto)
+        reply.header("Cache-Control", "public,max-age=86400");
     },
+  });
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (req.privateProfilePhoto)
+      reply.header("Cache-Control", "private, no-store");
+    return payload;
   });
   app.addHook("onClose", async () => {
     if (!options.db) db.close();

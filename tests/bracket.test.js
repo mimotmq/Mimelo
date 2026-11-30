@@ -168,6 +168,12 @@ test("competition fixtures include current photos, club crests, and exact extra-
   );
   assert.deepEqual(result.score.pens, [5, 4]);
   assert.equal(result.teams[0].image, "/uploads/MUN.webp");
+  const publicView = await h.app.inject("/api/competitions/" + h.comp.id);
+  assert.equal(publicView.statusCode, 200, publicView.body);
+  const spectator = publicView.json();
+  assert.equal(spectator.organizers[0].photo, null);
+  assert.ok(spectator.entries.flatMap((entry) => entry.players).every((p) => p.photo === null));
+  assert.equal((await h.app.inject(result.teams[0].image)).statusCode, 200);
   assert.equal(result.teams[1].code, "RMA");
   assert.equal(fixtureScoreText(result), "2 (5)–2 (4)");
   assert(
@@ -794,6 +800,11 @@ test("racket-sport bracket cards include nationality flags beside names and phot
     );
     await h.app.listen({ host: "127.0.0.1", port: 0 });
     const base = "http://127.0.0.1:" + h.app.server.address().port;
+    const login = await page.request.post(base + "/api/login", {
+      headers: { "x-mimelo-request": "1" },
+      data: { identity: h.users[0].handle, password: "BracketPassword!" },
+    });
+    assert.equal(login.status(), 200);
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(`${base}/competition.html?game=${game}&id=${h.comp.id}`);

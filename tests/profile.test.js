@@ -217,8 +217,8 @@ test("nationalities are optional, limited to two different countries, and includ
   assert.deepEqual(cleared.profile.nationalities, []);
 });
 
-test("admins upload and remove player photos while ordinary accounts cannot", async (t) => {
-  const { app, users, sessions, call } = await setup(t);
+test("site admins can grant and revoke access to profile pictures and match recording", async (t) => {
+  const { app, users, sessions, call, match } = await setup(t);
   const fill = await call(0, "POST", "/api/players", { name: "Photo Fill-in" });
   const png = await sharp({
     create: { width: 12, height: 12, channels: 4, background: "#5daaff" },
@@ -247,21 +247,43 @@ test("admins upload and remove player photos while ordinary accounts cannot", as
   const response = await upload(0, fill.id);
   assert.equal(response.statusCode, 200, response.body);
   const { photo } = response.json();
-  assert.equal(
-    (await call(null, "GET", "/api/players/" + fill.id)).photo,
-    photo,
-  );
-  const image = await app.inject(photo);
+  const profile = "/api/players/" + fill.id;
+  const photoRequest = (index, method = "GET") =>
+    app.inject({ method, url: photo, headers: sessions[index] });
+  assert.equal((await call(null, "GET", profile)).photo, null);
+  assert.equal((await photoRequest()).statusCode, 404);
+  assert.equal((await call(1, "GET", profile)).photo, photo);
+  const image = await photoRequest(1);
   assert.equal(image.statusCode, 200);
+  assert.equal(image.headers["cache-control"], "private, no-store");
   assert.equal((await sharp(image.rawPayload).metadata()).format, "webp");
+  const approval = `/api/admin/accounts/${users[1].id}/approval`;
+  const record = "/api/games/tennis/matches";
+  await call(1, "PATCH", approval, { approved: false }, 403);
+  await call(0, "PATCH", approval, { approved: "false" }, 400);
+  await call(0, "PATCH", approval, { approved: false });
+  assert.equal((await call(1, "GET", "/api/me")).user.approved, false);
+  assert.equal((await call(1, "GET", profile)).photo, null);
+  assert.equal((await photoRequest(1)).statusCode, 404);
+  assert.equal((await photoRequest(1, "HEAD")).statusCode, 404);
+  await call(1, "POST", record, match(), 403);
+  await call(0, "PATCH", approval, { approved: true });
+  assert.equal((await call(1, "GET", profile)).photo, photo);
+  assert.equal((await photoRequest(1)).statusCode, 200);
+  await call(1, "POST", record, match());
+
+  const adminApproval = `/api/admin/accounts/${users[0].id}/approval`;
+  await call(0, "PATCH", adminApproval, { approved: false });
+  assert.equal((await call(0, "GET", profile)).photo, null);
+  assert.equal((await photoRequest(0)).statusCode, 404);
+  await call(0, "POST", record, match(), 403);
+  await call(0, "PATCH", adminApproval, { approved: true });
+
   assert.equal(
     (await upload(0, fill.id, Buffer.from("not an image"))).statusCode,
     400,
   );
-  assert.equal(
-    (await call(null, "GET", "/api/players/" + fill.id)).photo,
-    photo,
-  );
+  assert.equal((await call(1, "GET", profile)).photo, photo);
   await call(
     1,
     "DELETE",
@@ -270,10 +292,8 @@ test("admins upload and remove player photos while ordinary accounts cannot", as
     403,
   );
   await call(0, "DELETE", `/api/admin/players/${fill.id}/photo`);
-  assert.equal(
-    (await call(null, "GET", "/api/players/" + fill.id)).photo,
-    null,
-  );
+  assert.equal((await call(1, "GET", profile)).photo, null);
+  assert.equal((await photoRequest(1)).statusCode, 404);
   await call(0, "POST", "/api/admin/roles", {
     account: users[3].id,
     game: "tennis",

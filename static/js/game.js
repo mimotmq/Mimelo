@@ -397,7 +397,7 @@ APP.run(async () => {
     }
     if (!APP.me.approved) {
       $(".record-layout").innerHTML =
-        '<div class="panel panel-body"><h2>Awaiting account approval</h2><p>A site admin must approve your account before you can record results. You can browse as a spectator in the meantime.</p></div>';
+        '<div class="panel panel-body"><h2>Account approval required</h2><p>A site admin must approve your account before you can record results or view profile pictures.</p></div>';
       return;
     }
     let fixed = null,

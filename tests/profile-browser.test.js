@@ -258,5 +258,17 @@ test("global profiles show real game records, nationalities use flags, and admin
     app.db.prepare("SELECT photo FROM players WHERE id=?").get(fill.id).photo,
     null,
   );
+  await page.keyboard.press("Escape");
+  await page.locator(`[data-person="${users[1].player_id}"]`).click();
+  const approval = dialog.getByRole("checkbox", {
+    name: "Record matches and view profile pictures",
+  });
+  assert.equal(await approval.isChecked(), true);
+  await approval.uncheck();
+  await dialog.getByText("Access revoked.", { exact: true }).waitFor();
+  assert.equal(app.db.prepare("SELECT approved FROM accounts WHERE id=?").get(users[1].id).approved, 0);
+  await approval.check();
+  await dialog.getByText("Access granted.", { exact: true }).waitFor();
+  assert.equal(app.db.prepare("SELECT approved FROM accounts WHERE id=?").get(users[1].id).approved, 1);
   assert.deepEqual(errors, []);
 });

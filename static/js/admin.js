@@ -124,15 +124,46 @@ APP.run(async () => {
       `<div><span>Players</span><b>${r.total}</b></div><div><span>Games</span><b>${games.length}</b></div><div><span>Starting Elo</span><b>1000</b></div><div><span>K factor</span><b>124 → 24</b></div>`;
   }
   function manage(p) {
+    const canSetAccess = APP.me.site_admin && p.account_id;
+    const access = canSetAccess
+      ? `<section data-account-access><h3>Account access</h3><label class="check"><input type="checkbox" data-account-approval ${p.approved ? "checked" : ""}>Record matches and view profile pictures</label></section>`
+      : "";
     const d = UI.dialog(
       "Manage " + p.name,
-      `<p>${esc(p.handle ? "@" + p.handle : "Unclaimed fill-in profile")}</p><div class="form-actions">${!p.account_id ? button("Generate claim link", "claim") : APP.me.site_admin ? button("Generate password-reset link", "reset") : ""}</div>${APP.me.site_admin && p.account_id ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
+      `${access}<p>${esc(p.handle ? "@" + p.handle : "Unclaimed fill-in profile")}</p><div class="form-actions">${!p.account_id ? button("Generate claim link", "claim") : APP.me.site_admin ? button("Generate password-reset link", "reset") : ""}</div>${canSetAccess ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
     );
+    const approval = $("[data-account-approval]", d);
+    if (approval) {
+      approval.onchange = async () => {
+        approval.disabled = true;
+        const message = $(".hint[role=alert]", d);
+        try {
+          const result = await APP.api(
+            `admin/accounts/${p.account_id}/approval`,
+            { approved: approval.checked },
+            "PATCH",
+          );
+          p.approved = result.approved;
+          if (p.account_id === APP.me.id) {
+            location.reload();
+            return;
+          }
+          message.textContent = p.approved ? "Access granted." : "Access revoked.";
+          await requests();
+        } catch (error) {
+          message.textContent = error.message;
+        } finally {
+          approval.checked = p.approved;
+          approval.disabled = false;
+        }
+      };
+    }
     const photo = document.createElement("section");
     photo.className = "avatar-editor";
     const inputId = "admin-player-photo-" + p.id;
-    photo.innerHTML = `<span data-admin-photo-preview>${UI.avatar(p.name, "", p.photo)}</span><div class="avatar-editor-copy"><b>Profile picture</b><p>PNG, JPEG, or WebP, up to 5 MB.</p><div class="avatar-editor-actions"><label class="btn btn-outline btn-sm" for="${inputId}">Upload photo</label><input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" hidden>${button("Remove photo", "remove-photo", p.photo ? "" : "disabled")}</div></div>`;
-    $(".dialog-body", d).prepend(photo);
+    photo.innerHTML = `<span data-admin-photo-preview>${UI.avatar(p.name, "", p.photo)}</span><div class="avatar-editor-copy"><b>Profile picture</b><p>PNG, JPEG, or WebP, up to 5 MB.</p><div class="avatar-editor-actions"><label class="btn btn-outline btn-sm" for="${inputId}">Upload photo</label><input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" hidden>${button("Remove photo", "remove-photo", p.has_photo ? "" : "disabled")}</div></div>`;
+    if (approval) approval.closest("[data-account-access]").after(photo);
+    else $(".dialog-body", d).prepend(photo);
     if (APP.me.site_admin) {
       const profile = p.profile || {};
       const nationalities = profileNationalities(profile);
@@ -185,6 +216,7 @@ APP.run(async () => {
           file ? "POST" : "DELETE",
         );
         p.photo = result.photo;
+        p.has_photo = !!file;
         $("[data-admin-photo-preview]", photo).innerHTML = UI.avatar(
           p.name,
           "",
@@ -199,7 +231,7 @@ APP.run(async () => {
       } finally {
         input.disabled = false;
         input.value = "";
-        remove.disabled = !p.photo;
+        remove.disabled = !p.has_photo;
       }
     }
     $("input", photo).onchange = (event) => {
@@ -623,7 +655,7 @@ APP.run(async () => {
       rows
         .map(
           (r) =>
-            `<article class="flair-item"><div><b>${esc(r.name)} · ${esc(r.kind)}</b><p>${r.kind === "participation" ? "Requests permission to participate and record matches." : r.kind === "handle" ? "Requested handle: " + esc(r.payload.handle) : "Merge fill-in #" + r.payload.source + " into player #" + r.payload.target}</p></div><div>${button("Approve", "approve", `data-request="${r.id}"`)}${button("Reject", "reject", `data-request="${r.id}"`)}</div></article>`,
+            `<article class="flair-item"><div><b>${esc(r.name)} · ${esc(r.kind)}</b><p>${r.kind === "participation" ? "Requests permission to participate, record matches, and view profile pictures." : r.kind === "handle" ? "Requested handle: " + esc(r.payload.handle) : "Merge fill-in #" + r.payload.source + " into player #" + r.payload.target}</p></div><div>${button("Approve", "approve", `data-request="${r.id}"`)}${button("Reject", "reject", `data-request="${r.id}"`)}</div></article>`,
         )
         .join("") +
       (rows.length ? "" : UI.empty("No account requests."));

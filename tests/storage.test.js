@@ -27,6 +27,7 @@ test("uploaded PNG profile photos are served as decodable WebP images", async (t
     payload: { identity: "photoplayer", password: "PhotoPassword!" },
   });
   assert.equal(login.statusCode, 200, login.body);
+  const cookie = login.cookies.map((c) => c.name + "=" + c.value).join("; ");
   const png = await sharp({
     create: { width: 32, height: 32, channels: 4, background: "#ff6600" },
   })
@@ -37,7 +38,7 @@ test("uploaded PNG profile photos are served as decodable WebP images", async (t
     method: "POST",
     url: "/api/me/photo",
     headers: {
-      cookie: login.cookies.map((c) => c.name + "=" + c.value).join("; "),
+      cookie,
       "x-mimelo-request": "1",
       "x-csrf-token": login.json().csrf,
       "content-type": "multipart/form-data; boundary=" + boundary,
@@ -53,10 +54,11 @@ test("uploaded PNG profile photos are served as decodable WebP images", async (t
   assert.equal(upload.statusCode, 200, upload.body);
   const { photo } = upload.json();
   assert.equal(app.db.prepare("SELECT photo FROM players").get().photo, photo);
-  const image = await app.inject(photo);
+  assert.equal((await app.inject(photo)).statusCode, 404);
+  const image = await app.inject({ url: photo, headers: { cookie } });
   assert.equal(image.statusCode, 200, image.body);
   assert.equal(image.headers["content-type"], "image/webp");
-  assert.equal(image.headers["cache-control"], "public,max-age=86400");
+  assert.equal(image.headers["cache-control"], "private, no-store");
   assert.deepEqual(
     image.rawPayload,
     readFileSync(join(dir, photo.split("/").pop())),

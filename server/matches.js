@@ -122,7 +122,8 @@ export function serializeMatch(db, m, user) {
         !!m.elo_enabled &&
         !m.elo_checked,
       void: isAdmin && !isLocked && m.status !== "voided",
-      forfeit: !!isAdmin && !!completedKnockoutFixture(db, m),
+      forfeit:
+        !!user?.approved && !!isAdmin && !!completedKnockoutFixture(db, m),
     },
   };
 }
