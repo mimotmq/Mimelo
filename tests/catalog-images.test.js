@@ -669,6 +669,9 @@ test("legacy edition badges migrate into a reusable library without losing alter
 
 test("admins manage match images and players see badges, per-game stock icons, and stage photos", async (t) => {
   const h = await setup(t);
+  const { photo } = await h.upload(
+    `/api/admin/players/${h.users[0].player_id}/photo`,
+  );
   await h.app.listen({ host: "127.0.0.1", port: 0 });
   const base = "http://127.0.0.1:" + h.app.server.address().port;
   const browser = await chromium.launch({ headless: true });
@@ -758,6 +761,17 @@ test("admins manage match images and players see badges, per-game stock icons, a
       ],
     );
     await visit("/game.html?game=smash&view=matches");
+    const summary = page.locator(`#matches-body [data-match="${h.smash.id}"]`);
+    const portraits = summary.locator(".score-player-identity .avatar");
+    assert.equal(await portraits.count(), 4);
+    assert.equal(await portraits.locator("img").getAttribute("src"), photo);
+    await portraits.locator("img").evaluate((img) => img.decode());
+    assert(
+      await summary.locator(".smash-scoreboard").evaluate(
+        (scoreboard) => scoreboard.scrollWidth <= scoreboard.clientWidth + 1,
+      ),
+      `Smash summary should fit at ${width}px`,
+    );
     assert.equal(
       await page.locator("#matches-body .match-fighter-icon img").count(),
       8,
@@ -771,9 +785,7 @@ test("admins manage match images and players see badges, per-game stock icons, a
       "Catalog Player 1: Mario",
       "Catalog Player 0: Mario",
     ]);
-    await page
-      .locator('#matches-body [data-match="' + h.smash.id + '"]')
-      .click();
+    await summary.click();
     await page.locator(".smash-game-detail").first().waitFor();
     assert.equal(
       await page.locator(".smash-game-detail img.catalog-stage-photo").count(),

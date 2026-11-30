@@ -68,13 +68,13 @@ APP.run(async () => {
       a.href = "admin.html?game=" + APP.slug;
       a.hidden = !APP.admin();
     });
-  const matchRows = (rows) =>
+  const matchRows = (rows, { showElo = false } = {}) =>
     rows
       .map(
         (m) =>
-          `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m)}</td><td>${esc(m.competition_name || "Friendly")}</td><td>${m.elo_checked ? "Checked" : "—"}</td><td><span class="status ${m.status === "submitted" ? "status-pending" : "status-live"}">${esc(UI.status(m))}</span></td></tr>`,
+          `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m)}</td><td>${esc(m.competition_name || "Friendly")}</td>${showElo ? `<td>${m.elo_checked ? "Checked" : "—"}</td>` : ""}<td><span class="status ${m.status === "submitted" ? "status-pending" : "status-live"}">${esc(UI.status(m))}</span></td></tr>`,
       )
-      .join("") || '<tr><td colspan="5">No matching results.</td></tr>';
+      .join("") || `<tr><td colspan="${showElo ? 5 : 4}">No matching results.</td></tr>`;
   function bindMatches(root = document) {
     $$("[data-match]", root).forEach(
       (b) =>
@@ -151,8 +151,6 @@ APP.run(async () => {
     const result = await APP.api(
       `matches?game=${APP.slug}&offset=${offset}&status=${matchStatus}&q=${encodeURIComponent($("#match-search").value)}`,
     );
-    $("#matches-body").closest("table").querySelector("thead").innerHTML =
-      "<tr><th>Date</th><th>Match</th><th>Competition</th><th>Elo</th><th>Status</th></tr>";
     $("#matches-body").innerHTML = matchRows(result.rows);
     UI.matchTable($("#matches-body").closest("table"));
     UI.pager($("[data-view-panel=matches]"), result, matches);
@@ -301,6 +299,43 @@ APP.run(async () => {
       200,
     );
   };
+  function reviewAction(action, allowed, endpoint, message) {
+    const control = $(`[data-action=${action}]`);
+    let running = false;
+    let total = 0;
+    const update = () => (control.disabled = !allowed || running || !total);
+    control.hidden = !allowed;
+    control.onclick = async () => {
+      running = true;
+      update();
+      try {
+        const result = await APP.api(`games/${APP.slug}/${endpoint}`, {});
+        UI.toast(message(result));
+        await review();
+      } catch (error) {
+        UI.toast(error.message);
+      } finally {
+        running = false;
+        update();
+      }
+    };
+    return (count) => {
+      total = count;
+      update();
+    };
+  }
+  const updateAcceptAll = reviewAction(
+    "accept-all-matches",
+    APP.admin() && APP.me.approved,
+    "accept-matches",
+    (result) => `${UI.count(result.accepted, "match", "matches")} accepted.`,
+  );
+  const updateCheckAllElo = reviewAction(
+    "check-all-elo",
+    APP.admin(),
+    "elo-checkoff",
+    (result) => `${result.checked} Elo checkoffs completed.`,
+  );
   async function review(offset = 0) {
     const [pending, elo] = await Promise.all([
       APP.api(`matches?game=${APP.slug}&status=submitted&offset=${offset}`),
@@ -317,33 +352,13 @@ APP.run(async () => {
       const b = $(id);
       $("thead", b.closest("table")).innerHTML =
         "<tr><th>Submitted</th><th>Match</th><th>Competition</th><th>Elo</th><th>Status</th></tr>";
-      b.innerHTML = matchRows(result.rows);
+      b.innerHTML = matchRows(result.rows, { showElo: true });
       UI.matchTable(b.closest("table"));
       $(".panel-head h2", b.closest(".panel")).textContent = title;
       UI.pager(b.closest(".panel"), result, review);
     }
-    const panel = $("#locked-body").closest(".panel");
-    let bulk = $("[data-action=check-all-elo]", panel);
-    if (!bulk && (APP.me?.site_admin || APP.me?.admin_of?.includes(APP.slug))) {
-      bulk = document.createElement("button");
-      bulk.type = "button";
-      bulk.className = "btn btn-outline btn-sm";
-      bulk.dataset.action = "check-all-elo";
-      bulk.textContent = "Check off all Elo";
-      $(".panel-head", panel).append(bulk);
-      bulk.onclick = async () => {
-        bulk.disabled = true;
-        try {
-          const result = await APP.api(`games/${APP.slug}/elo-checkoff`, {});
-          UI.toast(`${result.checked} Elo checkoffs completed.`);
-          await review();
-        } catch (error) {
-          UI.toast(error.message);
-          bulk.disabled = false;
-        }
-      };
-    }
-    if (bulk) bulk.disabled = !elo.total;
+    updateAcceptAll(pending.total);
+    updateCheckAllElo(elo.total);
     bindMatches();
   }
   async function show(name, push = true) {

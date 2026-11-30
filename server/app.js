@@ -1878,6 +1878,23 @@ export async function createApp(options = {}) {
   app.post("/api/matches/:id/accept", async (req) =>
     tx(() => accept(db, req.params.id, participant(req), req.body.revision)),
   );
+  app.post("/api/games/:game/accept-matches", async (req) => {
+    const user = participant(req);
+    const slug = req.params.game;
+    assert(admin(db, user, slug), "Game admin access required.", 403);
+    game(slug);
+    return tx(() => {
+      const rows = db
+        .prepare(
+          `SELECT m.id,m.revision FROM matches m JOIN match_chronology t ON t.id=m.id
+           WHERE m.game=? AND m.status='submitted' ORDER BY t.position`,
+        )
+        .all(slug);
+      for (const row of rows)
+        accept(db, row.id, user, row.revision, { returnMatch: false });
+      return { accepted: rows.length };
+    });
+  });
   app.post("/api/matches/:id/elo", async (req) =>
     tx(() => checkoff(db, req.params.id, signed(req), req.body.revision)),
   );

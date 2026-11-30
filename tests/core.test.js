@@ -99,6 +99,55 @@ test("mutual acceptance, separate Elo checkoff, replay, revision checks and isol
     0,
   );
 });
+test("bulk match acceptance covers the full game queue and advances fixtures before Elo review", async (t) => {
+  const { call, users, db } = await harness(t);
+  const [siteAdmin, gameAdmin, a, b, c, d] = users;
+  db.prepare("INSERT INTO game_admins (account_id,game) VALUES (?,?)").run(
+    gameAdmin.id,
+    "tennis",
+  );
+  const bulk = "/api/games/tennis/accept-matches";
+  const cup = await call(a, "POST", "/api/competitions", {
+    game: "tennis",
+    name: "Bulk Review Cup",
+    kind: "knockout",
+    entries: [a, b, c, d].map((u) => [u.player_id]),
+    settings: { bestOf: 1 },
+  });
+  const draw = await call(a, "POST", `/api/competitions/${cup.id}/draw`, {});
+  for (const fixture of draw.fixtures.filter((f) => f.status === "ready")) {
+    await call(siteAdmin, "POST", "/api/games/tennis/matches", {
+      fixture: fixture.id,
+      score: { games: [{ a: 6, b: 2 }] },
+    });
+  }
+  for (let i = 0; i < 24; i++) {
+    await call(a, "POST", "/api/games/tennis/matches", tennis(a, b));
+  }
+  const otherGame = await call(a, "POST", "/api/games/tt/matches", {
+    sides: [[a.player_id], [b.player_id]],
+    score: { bestOf: 1, target: 11, games: [{ a: 11, b: 2 }] },
+  });
+  await call(a, "POST", bulk, {}, 403);
+  await call(gameAdmin, "POST", "/api/games/tt/accept-matches", {}, 403);
+  assert.deepEqual(await call(gameAdmin, "POST", bulk, {}), { accepted: 26 });
+  assert.deepEqual(await call(siteAdmin, "POST", bulk, {}), { accepted: 0 });
+  assert.equal(
+    (await call(null, "GET", "/api/matches?game=tennis&status=elo")).total,
+    26,
+  );
+  assert.equal(
+    (await call(null, "GET", `/api/matches/${otherGame.id}`)).status,
+    "submitted",
+  );
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM ratings").get().n, 0);
+  const updated = await call(null, "GET", `/api/competitions/${cup.id}`);
+  assert.deepEqual(updated.fixtures.map((f) => f.status).sort(), [
+    "completed",
+    "completed",
+    "ready",
+  ]);
+});
 test("FC overalls required for Elo; shootout win remains Elo draw", async (t) => {
   const { call, users } = await harness(t);
   const [admin, a, b] = users;

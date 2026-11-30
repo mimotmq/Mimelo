@@ -679,7 +679,9 @@
   function score(m, options = {}) {
     const kind = m.rules?.kind || m.context?.kind || APP.games?.find((g) => g.slug === m.game)?.kind || APP.game?.kind;
     const racquet = ["tennis", "tt", "pickleball"].includes(kind);
-    const showScorePhotos = racquet && !options.namesOnly && !(options.mini && m.format === "doubles");
+    const showScorePhotos = !options.namesOnly && (
+      kind === "smash" || (racquet && !(options.mini && m.format === "doubles"))
+    );
     const side = (n) =>
       m.participants
         .filter((p) => p.side === n)

@@ -70,7 +70,10 @@
 }
 .match-result-trigger .tennis-score-row {
   min-height: 40px;
-  grid-template-columns: minmax(0, 1fr) repeat(var(--tennis-set-count), clamp(25px, 7cqi, 2.75rem)) 35px;
+  grid-template-columns: minmax(0, 1fr) repeat(var(--tennis-set-count), clamp(25px, 7cqi, 2.75rem)) var(--scorecard-total-width, 35px);
+}
+.match-result-trigger .smash-scoreboard {
+  --scorecard-total-width: 44px;
 }
 .match-result-trigger :is(.tennis-scoreboard, .smash-scoreboard) {
   margin: 0;
@@ -112,7 +115,7 @@
 }
 @container (max-width: 360px) {
   .match-result-trigger [data-score-games]:not([data-score-games="1"]) .tennis-score-row {
-    grid-template-columns: repeat(var(--tennis-set-count), minmax(0, 1fr)) 35px;
+    grid-template-columns: repeat(var(--tennis-set-count), minmax(0, 1fr)) var(--scorecard-total-width, 35px);
   }
   .match-result-trigger [data-score-games]:not([data-score-games="1"]) .tennis-score-player {
     grid-column: 1 / -1;
@@ -133,6 +136,17 @@
 }
 .match-table .match-result {
   min-width: 320px;
+}
+[data-view-panel="matches"] .match-table {
+  min-width: 0;
+}
+[data-view-panel="matches"] .match-table .status {
+  white-space: normal;
+}
+@media (min-width: 641px) {
+  [data-view-panel="matches"] .match-result {
+    width: 56%;
+  }
 }
 dialog.dialog.match-overview-dialog {
   width: min(1080px, calc(100vw - 32px));

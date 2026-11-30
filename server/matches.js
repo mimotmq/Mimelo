@@ -264,7 +264,7 @@ function resultProgress(db, m) {
   const c = getCompetition(db, m.competition_id);
   progress(db, c);
 }
-export function accept(db, id, user, revision) {
+export function accept(db, id, user, revision, { returnMatch = true } = {}) {
   const m = getMatch(db, id);
   assert(
     m.revision === Number(revision),
@@ -311,7 +311,7 @@ export function accept(db, id, user, revision) {
     );
   }
   audit(db, user, "match.confirm", id, { revision });
-  return serializeMatch(db, getMatch(db, id), user);
+  return returnMatch ? serializeMatch(db, getMatch(db, id), user) : null;
 }
 export function checkoff(
   db,

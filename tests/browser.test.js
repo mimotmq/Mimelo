@@ -255,6 +255,21 @@ test("template screens and live workflows at desktop and mobile widths", async (
     path: "artifacts/competition-desktop.png",
     fullPage: true,
   });
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await visit("/game.html?game=tennis&view=review");
+  const acceptAll = page.getByRole("button", { name: "Accept all matches" });
+  const checkAll = page.getByRole("button", { name: "Check off all Elo" });
+  assert(await checkAll.isDisabled());
+  await acceptAll.click();
+  await page.locator("#toast").filter({ hasText: "1 match accepted." }).waitFor();
+  await page.locator("#locked-body [data-match]").waitFor();
+  assert(await acceptAll.isDisabled());
+  assert(await checkAll.isEnabled());
+  await noOverflow();
+  await checkAll.click();
+  await page.locator("#toast").filter({ hasText: "1 Elo checkoffs completed." }).waitFor();
+  await page.locator("#locked-body [data-match]").waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await visit("/account.html");
   await page.locator("#acct-name").fill("Renamed Admin");
   await page.locator("#profile-form button[type=submit]").click();
@@ -617,26 +632,31 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
         : { rows: [match], total: 1, limit: 50, offset: 0 },
     }),
   );
-  for (const width of [320, 390, 640, 1440]) {
+  for (const width of [320, 390, 640, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(base + "/game.html?game=eafc27&view=matches");
     await page.waitForFunction(() => document.body.dataset.ready === "true");
     const row = page.locator("#matches-body tr");
     assert.equal(await row.locator(".score").innerText(), "6 - 1");
+    assert.deepEqual(
+      await page.locator('[data-view-panel="matches"] th').allTextContents(),
+      ["Date", "Match", "Competition", "Status"],
+    );
+    assert.equal(
+      await row.locator('[data-label="Status"]').innerText(),
+      "Accepted · Elo checked",
+    );
+    assert(
+      await row.evaluate((el) => {
+        const wrap = el.closest(".table-wrap");
+        return wrap.scrollWidth <= wrap.clientWidth + 1;
+      }),
+      `Match summaries should fit at ${width}px`,
+    );
     if (width <= 640) {
       assert(
         await row.evaluate((el) => el.getBoundingClientRect().height < 330),
         "A name must not turn a match into a tall column of letters",
-      );
-      assert(
-        await page
-          .locator("#matches-body")
-          .evaluate(
-            (el) =>
-              el.closest(".table-wrap").scrollWidth <=
-              el.closest(".table-wrap").clientWidth + 1,
-          ),
-        "Match cards must fit without horizontal scrolling",
       );
     }
     const checkName = async (scope) => {
@@ -651,6 +671,7 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
       );
     };
     await checkName(row);
+    if (width === 768) continue;
     await row.locator("[data-match]").click();
     const dialog = page.locator("dialog[open]");
     await checkName(dialog);

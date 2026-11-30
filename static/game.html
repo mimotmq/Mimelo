@@ -187,7 +187,7 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th class="c">Elo</th><th>Status</th><th class="r">Action</th></tr></thead>
+          <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th></tr></thead>
           <tbody id="matches-body"></tbody>
         </table>
       </div>
@@ -414,7 +414,7 @@
       </div>
       <div class="notice-strip"><span data-icon="shield" data-size="18"></span><span><b>You are viewing as game admin.</b> Approving a result would update Elo and the league table. This mockup does not save anything.</span></div>
       <div class="panel">
-        <div class="panel-head"><div><h2>Pending results</h2><p class="sub">Oldest first</p></div><button class="btn btn-ghost btn-sm" type="button" data-demo="Bulk approval is disabled in the mockup.">Approve all</button></div>
+        <div class="panel-head"><h2>Pending results</h2><button class="btn btn-outline btn-sm" type="button" data-action="accept-all-matches" hidden disabled>Accept all matches</button></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Submitted</th><th>Match</th><th>Competition</th><th>By</th><th class="r">Action</th></tr></thead>
@@ -423,7 +423,7 @@
         </div>
       </div>
       <div class="panel">
-        <div class="panel-head"><div><h2>Recently locked</h2><p class="sub">A short audit trail.</p></div><a class="panel-link" href="game.html?view=matches">All matches</a></div>
+        <div class="panel-head"><h2>Awaiting Elo</h2><a class="panel-link" href="game.html?view=matches">All matches</a><button class="btn btn-outline btn-sm" type="button" data-action="check-all-elo" hidden disabled>Check off all Elo</button></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th class="c">Elo</th></tr></thead>
