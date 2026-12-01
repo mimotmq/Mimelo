@@ -134,7 +134,7 @@ test("48-team group format advances 24 automatic and eight best third-place team
 });
 
 test("player placements show league position, playoff qualification, and the round reached", async (t) => {
-  const { ids, call, create, record } = await setup(t);
+  const { app, ids, call, create, record } = await setup(t);
   const league = await create({ playoffs: true, playoffCount: 2 }, "league", "eafc27", ids.slice(0, 4));
   const placements = async (player, competition) =>
     (await call("GET", `players/${player}/placements`)).find((row) => row.id === competition.id);
@@ -150,10 +150,20 @@ test("player placements show league position, playoff qualification, and the rou
   assert.deepEqual(eliminated.knockout, { state: "not_qualified" });
   const final = playoffs.fixtures.find((fixture) => fixture.stage === "final");
   await record(playoffs, final, Number(final.a === runnerUp.entry), Number(final.b === runnerUp.entry));
-  assert.deepEqual((await placements(playerFor(playoffs, runnerUp.entry), league)).knockout, { place: 1 });
+  const champion = await placements(playerFor(playoffs, runnerUp.entry), league);
+  assert.deepEqual(champion.knockout, { place: 1 });
+  assert.equal(champion.won, true);
   const second = await placements(playerFor(playoffs, leader.entry), league);
   assert.equal(second.table.place, 1);
   assert.deepEqual(second.knockout, { place: 2 });
+  assert.equal(second.won, false);
+
+  app.db.prepare("UPDATE fixtures SET a=? WHERE id=?").run(third.entry, final.id);
+  const displaced = await placements(playerFor(playoffs, final.a), league);
+  const promoted = await placements(playerFor(playoffs, third.entry), league);
+  assert.equal(displaced.qualification.incoming, false);
+  assert.equal(promoted.qualification.incoming, true);
+  assert.equal(promoted.table.place, 3);
 
   const cup = await create({}, "knockout");
   const quarterfinal = cup.fixtures.find((fixture) => fixture.status === "ready");

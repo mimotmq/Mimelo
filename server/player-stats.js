@@ -27,7 +27,7 @@ export function footballPlayerStats(db, player, game, format) {
     )
     SELECT t.id,t.name,t.code,COUNT(*) appearances
     FROM clubs JOIN teams t ON t.id=clubs.team
-    GROUP BY t.id ORDER BY appearances DESC,t.name,t.id LIMIT 10
+    GROUP BY t.id ORDER BY appearances DESC,t.name,t.id
   `,
     )
     .all(player, game, format)
@@ -89,8 +89,7 @@ export function smashPlayerStats(db, player, game, format) {
     fighters: [...fighters.values()]
       .sort(
         (a, b) => b.appearances - a.appearances || a.name.localeCompare(b.name),
-      )
-      .slice(0, 10),
+      ),
   };
 }
 

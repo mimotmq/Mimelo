@@ -26,8 +26,7 @@ APP.run(async () => {
   $("#player-flairs").innerHTML = renderProfileFlairs(
     p.profile,
     overview ? null : APP.game.kind,
-  ) + ["UVA", "DC"].filter((marker) => p.profile.markers?.includes(marker))
-    .map((marker) => `<span class="chip">${marker}</span>`).join("");
+  );
   if (p.profile.bio) {
     $(".player-hero").insertAdjacentHTML(
       "afterend",
@@ -49,26 +48,59 @@ APP.run(async () => {
     filterRow.hidden = true;
     $$("[role=tabpanel]", $("main")).forEach((panel) => (panel.hidden = true));
   }
+  function doublesNote(row) {
+    if (row.format !== "doubles") return "";
+    const names = (row.partners || []).map((partner) => partner.name);
+    return names.length ? "* Doubles with " + names.join(", ") : "* Doubles";
+  }
+  function renderSilverware(rows) {
+    const section = $("#player-silverware");
+    const wins = rows.filter((row) => row.won);
+    section.hidden = !wins.length;
+    $("ul", section).innerHTML = wins.map((row) => {
+      const note = doublesNote(row);
+      const trophy = row.trophy
+        ? `<img src="${esc(row.trophy)}" width="26" height="26" alt="">`
+        : UI.icon("trophy", 23);
+      return `<li><a href="${esc(APP.url("competition", { game: row.game, id: row.id }))}">${trophy}<span>${esc(row.name)}${note ? `*<small>${esc(note)}</small>` : ""}</span></a></li>`;
+    }).join("");
+  }
   function renderPlacements(target, rows, allGames = false) {
     const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13
       ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
     target.innerHTML = rows.length
       ? `<ul class="placement-list">${rows.map((row) => {
           const gameName = APP.games.find((g) => g.slug === row.game)?.name;
+          const partner = doublesNote(row);
+          const roundLabel = row.kind === "league" ? "Playoffs" : "Knockout";
           const round = row.knockout;
           const knockout = round && (round.place ? ordinal(round.place) : round.best
             ? "Best " + round.best : {
-              not_qualified: "Not qualified", pending: "Awaiting draw", in_progress: "In progress", unplaced: "No placing",
+              not_qualified: row.qualification?.incoming === false ? "Qualified · replaced" : "Not qualified",
+              pending: "Awaiting draw", in_progress: "In progress", unplaced: "No placing",
             }[round.state]);
-          const table = row.table && `${ordinal(row.table.place)}${row.table.complete ? "" : " (current)"}`;
+          const table = row.table && `${ordinal(row.table.place)} position${row.table.complete || row.replacement ? "" : " (current)"}`;
           const standingsLabel = row.kind === "league" ? "League" : "Group " + row.table?.pool;
-          const items = [
-            table && `${standingsLabel} · ${table}`,
-            knockout && `Knockout · ${knockout}`,
-            row.withdrawn && "Withdrawn",
-            row.former && "Former roster member",
+          const tableNotes = [
+            row.replacement && `Replaced by ${row.replacement.name}. This was the league position before the handoff.`,
+            row.predecessor && `Took over from ${row.predecessor.name}.`,
+            row.withdrawn && "Withdrew from the league.",
+            row.notes?.standings,
+            partner && partner.slice(2),
           ].filter(Boolean);
-          return `<li><div><a class="panel-link" href="${esc(APP.url("competition", { game: row.game, id: row.id }))}">${esc(row.name)}</a>${allGames ? `<small>${esc(gameName)} · ${row.format === "doubles" ? "Doubles" : "Singles"}</small>` : ""}</div><div class="placement-results">${items.map((item) => `<span class="chip">${esc(item)}</span>`).join("") || '<span class="muted">Awaiting draw</span>'}</div></li>`;
+          const knockoutNotes = [
+            row.qualification && UI.qualificationNote(row.qualification, row.kind === "league" ? "playoffs" : "knockout stage"),
+            row.notes?.knockout,
+            partner && partner.slice(2),
+          ].filter(Boolean);
+          const outcome = (label, detail, notes) => detail &&
+            `<span class="chip">${esc(label)} · ${esc(detail)}${UI.positionNote(notes, `${label} position notes for ${row.name}`)}</span>`;
+          const items = [
+            row.kind !== "knockout" && outcome(standingsLabel, table || (tableNotes.length ? row.withdrawn ? "Withdrawn" : row.former ? "Former entry" : "Entry" : ""), tableNotes),
+            ...(row.table?.scopes || []).map((scope) => outcome(scope.name, ordinal(scope.place) + " position", [])),
+            outcome(roundLabel, knockout || (row.notes?.knockout ? "Entry" : ""), knockoutNotes),
+          ].filter(Boolean);
+          return `<li><div><a class="panel-link" href="${esc(APP.url("competition", { game: row.game, id: row.id }))}">${esc(row.name)}</a>${allGames ? `<small>${esc(gameName)} · ${row.format === "doubles" ? "Doubles" : "Singles"}</small>` : ""}</div><div class="placement-details"><div class="placement-results">${items.join("") || '<span class="muted">Awaiting draw</span>'}</div>${partner ? `<small>${esc(partner)}</small>` : ""}</div></li>`;
         }).join("")}</ul>`
       : UI.empty("No competition entries in this game and format.");
   }
@@ -255,7 +287,9 @@ APP.run(async () => {
     ]);
     if (renderFormat !== format || total === undefined) return;
     renderMatches($("#recent-body"), recent.rows);
-    renderPlacements($("#player-placements"), placements.filter((row) => row.game === game.slug && row.format === format));
+    const gamePlacements = placements.filter((row) => row.game === game.slug);
+    renderSilverware(gamePlacements);
+    renderPlacements($("#player-placements"), gamePlacements.filter((row) => row.format === format));
     const rating = p.ratings.find(
       (r) => r.game === game.slug && r.format === format,
     );
@@ -331,7 +365,7 @@ APP.run(async () => {
       const fighters = game.kind === "smash";
       text("#player-usage-title", book.partners ? "Most played with" : fighters ? "Most played characters" : "Most played clubs");
       text("#player-usage-sub", fighters ? "Appearance and W–L by individual game" : "Accepted matches played");
-      $("#player-teams").innerHTML = usage.map((entry) => {
+      const rows = usage.map((entry) => {
         const appearances = fighters
           ? UI.count(entry.appearances, "game")
           : UI.count(entry.appearances, "match", "matches");
@@ -342,7 +376,43 @@ APP.run(async () => {
           : `<span class="monogram" aria-hidden="true">${esc(entry.code || UI.initials(entry.name))}</span>`;
         const record = fighters ? ` · ${entry.w}–${entry.l}` : "";
         return `<div class="team-usage">${icon}<b>${esc(entry.name)}</b><span>${appearances}${record}</span></div>`;
-      }).join("");
+      });
+      const list = $("#player-teams");
+      const previewCount = 3;
+      const extra = book.partners ? [] : rows.slice(previewCount);
+      list.innerHTML = `<div>${(extra.length ? rows.slice(0, previewCount) : rows).join("")}</div>`;
+      if (extra.length) {
+        const label = fighters ? "characters" : "clubs";
+        list.insertAdjacentHTML("beforeend", `<div class="player-usage-disclosure"><button type="button" class="btn btn-outline btn-sm" popovertarget="player-usage-more">${extra.length} more ${extra.length === 1 ? label.slice(0, -1) : label}${UI.icon("chevron", 15)}</button><div id="player-usage-more" popover role="region" aria-label="More ${label}" tabindex="0">${extra.join("")}</div></div>`);
+        const disclosure = $(".player-usage-disclosure", list);
+        const trigger = $("button", disclosure), more = $("[popover]", disclosure);
+        let preview = false, closeTimer;
+        trigger.onpointerenter = (event) => {
+          clearTimeout(closeTimer);
+          if (event.pointerType !== "mouse" || more.matches(":popover-open")) return;
+          preview = true;
+          more.showPopover({ source: trigger });
+        };
+        trigger.onclick = (event) => {
+          if (!preview) return;
+          event.preventDefault();
+          preview = false;
+        };
+        trigger.onpointerleave = more.onpointerleave = () => {
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(() => {
+            if (preview && !trigger.matches(":hover") && !more.matches(":hover, :focus-within"))
+              more.hidePopover();
+          }, 160);
+        };
+        more.onpointerenter = () => clearTimeout(closeTimer);
+        more.ontoggle = (event) => {
+          if (event.newState === "closed") {
+            clearTimeout(closeTimer);
+            preview = false;
+          }
+        };
+      }
     }
     $("#snapshot-body").innerHTML =
       `<div class="summary-meta"><div><span>Game</span><b>${esc(game.name)}</b></div><div><span>Format</span><b>${format}</b></div>${rating && !book.provisional ? `<div><span>Peak</span><b>${UI.peak(rating)}</b></div>` : ""}</div>`;

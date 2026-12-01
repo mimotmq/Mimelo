@@ -262,4 +262,7 @@ test("league organizer configures a conference season, chooses table columns and
     season = await call("GET", path);
   }
   assert.equal(season.champion, entries[0]);
+  const placements = await call("GET", `players/${users[0].player_id}/placements`);
+  const { table } = placements.find((row) => row.id === c.id);
+  assert.deepEqual(table.scopes, [{ name: "East", place: 1 }, { name: "North", place: 1 }]);
 });

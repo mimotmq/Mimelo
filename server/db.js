@@ -171,6 +171,11 @@ export function openDb(path) {
       INSERT INTO migrations VALUES(11);
     `);
   })();
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM migrations WHERE version=13").get()) return;
+    db.exec(`ALTER TABLE entrants ADD COLUMN placement_notes TEXT NOT NULL DEFAULT '{}';
+      INSERT INTO migrations VALUES(13);`);
+  })();
   // Connected overlaps form a single sortable group. This makes the ordering
   // deterministic even when A overlaps B and B overlaps C, but A misses C.
   db.exec(`CREATE TEMP VIEW match_chronology AS

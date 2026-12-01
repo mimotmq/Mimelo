@@ -65,7 +65,7 @@ test("global profiles show real game records, nationalities use flags, and admin
   app.db
     .prepare("UPDATE players SET profile=? WHERE id=?")
     .run(
-      JSON.stringify({ nationalities: ["Canada"], nationality: "Canada" }),
+      JSON.stringify({ nationalities: ["Canada"], nationality: "Canada", markers: ["UVA"] }),
       users[1].player_id,
     );
   for (const game of ["tennis", "tt", "pickleball"]) {
@@ -208,14 +208,33 @@ test("global profiles show real game records, nationalities use flags, and admin
       fullPage: true,
     });
     for (const game of ["tennis", "tt", "pickleball"]) {
+      await visit(`/game.html?game=${game}`);
+      assert.equal(await page.locator("[data-view-panel=overview] .ranking-filters").count(), 0);
+      assert.equal(await page.locator("#overview-table").innerText(), "No established ratings yet.");
       await visit(`/game.html?game=${game}&view=rankings`);
-      await page.locator('#ranking-filters input[value="Provisional"]').check();
+      const filters = page.locator("#ranking-filters");
+      const provisional = filters.getByRole("checkbox", { name: "Provisional" });
+      assert.equal(await provisional.isVisible(), true);
+      assert.equal(await provisional.isChecked(), false);
+      await provisional.check();
       await page.locator("#elo-body .country-flag").first().waitFor({ state: "attached" });
       assert.equal(await page.locator("#elo-body .country-flag").count(), 3);
+      assert.doesNotMatch(await page.locator("#elo-body").innerText(), /\bUVA\b/);
       assert.deepEqual(
         await page.locator('#elo-body td[data-label="Peak"]').allTextContents(),
         ["—", "—"],
       );
+      const uva = filters.getByRole("checkbox", { name: "UVA" });
+      const markedPlayer = page.locator("#elo-body").getByText("Jordan Smith", { exact: true });
+      await uva.uncheck();
+      await markedPlayer.waitFor({ state: "detached" });
+      await uva.check();
+      await markedPlayer.waitFor({ state: "attached" });
+      await page.getByRole("tab", { name: "League table" }).click();
+      assert.equal(await filters.isVisible(), false);
+      await page.getByRole("tab", { name: game === "tt" ? "Elo ratings" : "Doubles" }).click();
+      assert.equal(await provisional.isVisible(), true);
+      assert.equal(await provisional.isChecked(), true);
       await visit(`/game.html?game=${game}&view=matches`);
       assert.equal(
         await page.locator("#matches-body .country-flag").count(),
@@ -224,7 +243,97 @@ test("global profiles show real game records, nationalities use flags, and admin
       await fits();
     }
   }
+  const fcRankings = /\/api\/games\/eafc26\/rankings\?/;
+  await page.route(fcRankings, (route) => {
+    const provisional = new URL(route.request().url()).searchParams.get("provisional");
+    const rows = [{
+      rank: 1,
+      player_id: users[1].player_id,
+      name: "Jordan Smith",
+      elo: 1200,
+      provisional: false,
+      profile: { markers: ["UVA"] },
+    }];
+    if (provisional !== "0")
+      rows.push({
+        rank: 2,
+        player_id: users[0].player_id,
+        name: "Alex Morgan",
+        elo: 1100,
+        provisional: true,
+      });
+    return route.fulfill({ json: { rows, total: rows.length, offset: 0, limit: 5 } });
+  });
+  await visit("/game.html?game=eafc26");
+  const overview = page.locator("#overview-table");
+  assert.match(await overview.innerText(), /Jordan Smith/);
+  assert.doesNotMatch(await overview.innerText(), /Alex Morgan/);
+  assert.doesNotMatch(await overview.innerText(), /\bUVA\b/);
+  await visit("/game.html?game=eafc26&view=rankings");
+  assert.match(await page.locator("#elo-body").innerText(), /Jordan Smith/);
+  assert.doesNotMatch(await page.locator("#elo-body").innerText(), /\bUVA\b/);
+  await page.getByRole("tab", { name: "Elo ratings" }).press("End");
+  assert.equal(await page.locator("#panel-league").isVisible(), true);
+  assert.equal(await page.locator("#ranking-filters").isVisible(), false);
+  await page.getByRole("tab", { name: "League table" }).press("Home");
+  assert.equal(await page.locator("#ranking-filters").isVisible(), true);
+  await page.unroute(fcRankings);
+  await visit(`/player.html?player=${users[1].player_id}`);
+  assert.doesNotMatch(await page.locator("#player-flairs").innerText(), /\bUVA\b/);
+
+  for (const fighter of ["Mario", "Link", "Samus", "Zelda"]) {
+    const match = await call("games/smash/matches", {
+      format: "singles",
+      sides: [[users[0].player_id], [users[1].player_id]],
+      score: { bestOf: 1, games: [{ a: 3, b: 1, fighters: [fighter, "Kirby"], stage: "Battlefield" }] },
+    });
+    await call(`matches/${match.id}/accept`, { revision: 1 });
+  }
+  const clubs = [];
+  for (const code of ["BLU", "GLD", "GRN", "RED"]) {
+    await call("teams/eafc26", { name: `${code} Club`, code, overall: 80 });
+    clubs.push((await call(`teams/eafc26?q=${code}`, undefined, "GET")).rows[0].id);
+  }
+  for (const teamA of clubs) {
+    const match = await call("games/eafc26/matches", {
+      format: "singles",
+      sides: [[users[0].player_id], [users[1].player_id]],
+      score: { a: 3, b: 1, teamA, teamB: clubs.find((id) => id !== teamA) },
+    });
+    await call(`matches/${match.id}/accept`, { revision: 1 });
+  }
+  for (const [game, singular] of [["smash", "character"], ["eafc26", "club"]]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await visit(`/player.html?player=${users[0].player_id}&game=${game}`);
+    const position = () => page.locator(".player-recent-panel").evaluate((panel) => panel.getBoundingClientRect().top + scrollY);
+    const original = await position();
+    const trigger = page.getByRole("button", { name: `1 more ${singular}` });
+    const more = page.locator("#player-usage-more");
+    assert.equal(await page.locator("#player-teams .team-usage:visible").count(), 3);
+    await trigger.hover();
+    assert.equal(await more.isVisible(), true);
+    await more.hover();
+    assert.equal(await more.isVisible(), true);
+    assert.equal(await position(), original);
+    await page.mouse.move(0, 0);
+    await more.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await trigger.press("Enter");
+    assert.equal(await more.isVisible(), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await more.isVisible(), false);
+    await fits();
+  }
   await visit("/admin.html");
+  await page.getByRole("tab", { name: "Roles" }).click();
+  await page.getByLabel("Role", { exact: true }).selectOption("tt");
+  await page.getByRole("button", { name: "Add Jordan Smith" }).click();
+  const removeRole = page.getByRole("button", { name: "Remove Jordan Smith" });
+  await removeRole.waitFor();
+  assert.equal((await call("admin/roles?game=tt", undefined, "GET")).members[0].id, users[1].player_id);
+  await removeRole.click();
+  await page.getByRole("button", { name: "Add Jordan Smith" }).waitFor();
+  assert.equal((await call("admin/roles?game=tt", undefined, "GET")).members.length, 0);
   await page.locator("#adt-people").click();
   await page.locator(`[data-person="${fill.id}"]`).click();
   const dialog = page.locator("dialog[open]");
@@ -249,6 +358,9 @@ test("global profiles show real game records, nationalities use flags, and admin
   assert(
     app.db.prepare("SELECT photo FROM players WHERE id=?").get(fill.id).photo,
   );
+  assert.deepEqual(await dialog.locator(".avatar-editor img").evaluate((photo) => [
+    getComputedStyle(photo).borderRadius, getComputedStyle(photo.parentElement).borderRadius,
+  ]), ["0px", "0px"]);
   await page.screenshot({
     path: "artifacts/admin-player-photo-mobile.png",
     fullPage: true,

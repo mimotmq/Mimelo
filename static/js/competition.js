@@ -316,6 +316,32 @@ APP.run(async () => {
     const editDetails = $("#edit-comp-details");
     editDetails.hidden = !c.canManage;
     editDetails.onclick = () => editCompetitionDetails();
+    const editNotes = $("#edit-placement-notes");
+    editNotes.hidden = !c.canManage || !APP.me?.approved || !c.entries.length;
+    editNotes.onclick = () => {
+      const stages = [];
+      if (c.kind !== "knockout") stages.push(["standings", "Standings"]);
+      if (c.kind !== "league" || c.settings.playoffs)
+        stages.push(["knockout", c.kind === "league" ? "Playoffs" : "Knockout"]);
+      const dialog = UI.formDialog(
+        "Placement notes",
+        select("Entrant", "note-entry", c.entries.map((entry) => [entry.id, name(entry.id)]), c.entries[0].id) +
+          select("Stage", "note-stage", stages, stages[0][0]) +
+          '<div class="field"><label for="placement-note">Public note</label><textarea class="input" id="placement-note" name="note" maxlength="500"></textarea><small class="hint">Clear the text and save to remove the note.</small></div>',
+        async (data) => {
+          await APP.api(`competitions/${id}/entries/${data.get("note-entry")}/note`, {
+            stage: data.get("note-stage"), note: data.get("note"),
+          }, "PATCH");
+          await load();
+        },
+      );
+      const entrant = $("#field-note-entry", dialog), stage = $("#field-note-stage", dialog);
+      const updateNote = () => {
+        $("#placement-note", dialog).value = c.entries.find((entry) => entry.id === Number(entrant.value)).placement_notes?.[stage.value] || "";
+      };
+      entrant.onchange = stage.onchange = updateNote;
+      updateNote();
+    };
     text(
       "[data-comp-kind]",
       { knockout: "Knockout", league: "League", groups: "Groups & knockout" }[
@@ -430,92 +456,16 @@ APP.run(async () => {
             : "Standings appear when the draw is generated.",
         ));
     if (c.settings.conferenceLayout && c.standings[""]?.length) {
-      const views = [],
-        divisions = [];
+      const { conferenceStandings, conferenceViews } = await import("./standings-scopes.js");
       const overall = c.standings[""];
-      const rowIndex = new Map(overall.map((row, i) => [row.entry, i]));
-      const regularSeason = c.fixtures.filter((f) => f.stage === "league");
-      const ranked = (entries) => {
-        const eligible = new Set(entries);
-        const rows = overall.filter((row) => eligible.has(row.entry));
-        return rows.map((row, i) => ({
-          ...row,
-          position: i + 1,
-          tiedWithPrevious:
-            i > 0 &&
-            overall
-              .slice(
-                rowIndex.get(rows[i - 1].entry) + 1,
-                rowIndex.get(row.entry) + 1,
-              )
-              .every((r) => r.tiedWithPrevious),
-        }));
-      };
-      for (const conf of c.settings.conferenceLayout.conferences) {
-        const items = conf.divisions.map((division) => {
-          const rows = ranked(division.entries);
-          const members = new Set(division.entries);
-          const fixtures = regularSeason.filter(
-            (f) => members.has(f.a) || members.has(f.b),
-          );
-          if (
-            rows.length &&
-            !rows[1]?.tiedWithPrevious &&
-            fixtures.length &&
-            fixtures.every((f) => f.status === "completed")
-          )
-            rows[0].divisionWinner = true;
-          return {
-            label:
-              division.name === conf.name
-                ? conf.name
-                : `${conf.name} · ${division.name}`,
-            rows,
-          };
-        });
-        divisions.push(...items);
-        if (items.length > 1) {
-          const winners = new Set(
-            items.flatMap(({ rows }) =>
-              rows.filter((r) => r.divisionWinner).map((r) => r.entry),
-            ),
-          );
-          views.push({
-            label: conf.name,
-            rows: ranked(conf.divisions.flatMap((d) => d.entries)).map(
-              (row) => ({
-                ...row,
-                divisionWinner: winners.has(row.entry),
-              }),
-            ),
-          });
-        }
-        views.push(...items);
-      }
-      summaryTables = divisions;
-      const current =
-        selectedDivision !== "all" && views[Number(selectedDivision)]
-          ? selectedDivision
-          : "all";
-      tableWrap.innerHTML =
-        select(
-          "Standings",
-          "division-table",
-          [
-            ["all", "All divisions"],
-            ...views.map(({ label }, i) => [i, label]),
-          ],
-          current,
-        ) + legendMarkup + '<div class="standings-grid"></div>';
-      const chooser = $("#field-division-table", tableWrap);
-      const divisionTables = $(".standings-grid", tableWrap);
-      chooser.onchange = () => {
-        const showAll = chooser.value === "all";
-        const tables = showAll ? divisions : [views[Number(chooser.value)]];
-        divisionTables.innerHTML = tables.filter(Boolean).map(standingsSection).join("");
+      const scopes = conferenceStandings(c.settings.conferenceLayout, overall, c.fixtures);
+      summaryTables = scopes.divisions;
+      tableWrap.innerHTML = legendMarkup + '<div class="standings-grid"></div>';
+      const scopeTables = $(".standings-grid", tableWrap);
+      UI.standingsScopePicker(tableWrap, conferenceViews(overall, scopes), selectedDivision, (sections) => {
+        scopeTables.innerHTML = sections.map(standingsSection).join("");
         updateStandingsLegend();
-      };
-      chooser.onchange();
+      });
     } else updateStandingsLegend();
     if (c.canManage && c.kind !== "knockout") {
       const wrap = $("#comp-table-wrap");

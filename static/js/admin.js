@@ -43,6 +43,62 @@ APP.run(async () => {
     }
   });
   const games = await APP.api("games");
+  const rolePanel = $("#adp-roles");
+  let loadRoles = async () => {};
+  if (APP.me.site_admin) {
+    $("#adt-roles").hidden = false;
+    $("#role-choice").innerHTML = select("Role", "admin-role", games.map((game) =>
+      [game.slug, game.name + " admin"]), games[0]?.slug);
+    const role = $("#field-admin-role"), query = $("#role-search"), status = $("#role-status");
+    const candidates = $("#role-candidates"), members = $("#role-members");
+    let request = 0, timer;
+    const renderAccounts = (target, rows, add) => {
+      target.innerHTML = rows.length ? rows.map((account) =>
+        `<article class="flair-item"><div><b>${esc(account.name)}</b><p>@${esc(account.handle)}</p></div>${button(add ? "Add" : "Remove", "role-change", `data-account="${account.account_id}" aria-label="${add ? "Add" : "Remove"} ${esc(account.name)}"`)}</article>`,
+      ).join("") : UI.empty(add ? "No matching accounts." : "No accounts assigned.");
+      $$("[data-account]", target).forEach((control) => {
+        control.onclick = async () => {
+          control.disabled = true;
+          const game = role.value;
+          try {
+            await APP.api("admin/roles", { game, account: Number(control.dataset.account), enabled: add });
+            await Promise.all([loadRoles(), people()]);
+            const next = $(`[data-account="${control.dataset.account}"]`, add ? members : candidates);
+            if (role.value === game) (next || query).focus();
+            status.textContent = add ? "Role assigned." : "Role removed.";
+          } catch (error) {
+            status.textContent = error.message;
+            control.disabled = false;
+          }
+        };
+      });
+    };
+    loadRoles = async (offset = 0) => {
+      const current = ++request;
+      const params = new URLSearchParams({ game: role.value, q: query.value, offset });
+      try {
+        const result = await APP.api("admin/roles?" + params);
+        if (current !== request) return;
+        renderAccounts(members, result.members, false);
+        renderAccounts(candidates, result.rows, true);
+        if (result.total > result.limit || offset) UI.pager(candidates, result, loadRoles);
+      } catch (error) {
+        if (current === request) status.textContent = error.message;
+      }
+    };
+    role.onchange = () => {
+      clearTimeout(timer);
+      status.textContent = "";
+      members.replaceChildren();
+      candidates.replaceChildren();
+      loadRoles();
+    };
+    query.oninput = () => {
+      clearTimeout(timer);
+      request++;
+      timer = setTimeout(() => loadRoles(), 200);
+    };
+  } else rolePanel.remove();
   $("#admin-games-body").innerHTML = games
     .map(
       (g) =>
@@ -282,7 +338,7 @@ APP.run(async () => {
               enabled: box.checked,
             });
             UI.toast("Role saved.");
-            await people();
+            await Promise.all([people(), loadRoles()]);
           } catch (e) {
             box.checked = !box.checked;
             $(".hint", d).textContent = e.message;
@@ -696,6 +752,5 @@ APP.run(async () => {
         }),
     );
   }
-  await people();
-  await requests();
+  await Promise.all([people(), requests(), loadRoles()]);
 });

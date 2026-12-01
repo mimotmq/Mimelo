@@ -28,6 +28,7 @@ export function entries(db, id) {
     .all(id)
     .map((e) => ({
       ...e,
+      placement_notes: json(e.placement_notes),
       substitutes: db
         .prepare(
           `SELECT o.name outgoing,s.name incoming,f.label,m.played_at,f.scheduled,x.assigned
@@ -801,6 +802,13 @@ export const qualificationCount = (c) =>
     : c.settings.playoffs
       ? c.settings.playoffCount
       : 1;
+export function finalQualificationChanges(c, fixtures, plan) {
+  const prelim = fixtures.filter((f) => ["league", "group"].includes(f.stage));
+  if (!(c.kind === "groups" || c.settings.playoffs) || !prelim.length ||
+    prelim.some((f) => f.status !== "completed")) return null;
+  if (plan.pending.length) return null;
+  return qualificationChanges(plan.selected, fixtures);
+}
 export function standings(
   db,
   c,
@@ -819,7 +827,7 @@ export function standings(
   const ids = new Set(fs.flatMap((f) => [f.a, f.b]).filter(Boolean));
   const rosters = new Map(entries(db, c.id).map((e) => [e.id, e]));
   const cutoff = before && (before.played_at ?? before.submitted);
-  const earlierMatchIds = before
+  const earlierMatchIds = before?.id != null
     ? new Set(db.prepare(`SELECT id FROM match_chronology WHERE position <
         (SELECT position FROM match_chronology WHERE id=?)`).all(before.id).map((row) => row.id))
     : null;
@@ -828,7 +836,7 @@ export function standings(
     const players = roster.players.slice();
     if (before) {
       for (const change of [...roster.changes].reverse()) {
-        if (change.changed <= cutoff) continue;
+        if (change.changed < cutoff || (change.changed === cutoff && before.id != null)) continue;
         const i = players.findIndex((p) => p.id === change.incoming_id);
         if (i < 0) continue;
         const prior = db
@@ -882,7 +890,9 @@ export function standings(
         c.settings.countNoContestForPct &&
         (!before || (f.scheduled && f.scheduled < cutoff))
       );
-    return !before || (f.match_status === "accepted" && earlierMatchIds.has(f.match_id));
+    return !before || (f.match_status === "accepted" && (earlierMatchIds
+      ? earlierMatchIds.has(f.match_id)
+      : (f.played_at ?? f.submitted) < cutoff));
   });
   for (const f of completed) {
     const a = by.get(f.a),
@@ -1202,12 +1212,7 @@ export function serializeCompetition(db, c) {
     ),
     qualificationPending: prelimComplete ? plan.pending : [],
     regularSeasonQualifiers,
-    qualificationChanges:
-      prelimComplete &&
-      !standingsPlan.pending.length &&
-      (c.kind === "groups" || c.settings.playoffs)
-        ? qualificationChanges(standingsPlan.selected, fs)
-        : null,
+    qualificationChanges: finalQualificationChanges(c, fs, standingsPlan),
     entries: es.map((entry) => {
       if (!entry.withdrawn) return entry;
       const withdrawalRecordedAt = withdrawals.get(entry.id) ?? null;

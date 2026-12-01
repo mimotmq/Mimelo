@@ -146,12 +146,8 @@
   padding: 4px 12px 8px;
   border: 1px solid var(--line);
 }
-#overview-ranking-filters {
-  margin-inline: 16px;
-}
-.ranking-markers {
-  display: block;
-  color: var(--muted);
+#ranking-filters:has(~ #panel-league:not([hidden])) {
+  display: none;
 }
 .match-day-filter {
   display: flex;

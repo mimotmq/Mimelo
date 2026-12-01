@@ -279,13 +279,32 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
     assert(await popover.locator('th[scope="row"]').first().evaluate((cell) => cell.scrollWidth <= cell.clientWidth + 1));
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  app.db.prepare("UPDATE competitions SET trophy=? WHERE id=?").run("/assets/brand/m-crest.png", competition.id);
+  await visit(`/competition.html?game=pickleball&id=${competition.id}`);
+  await page.getByRole("tab", { name: "About" }).click();
+  await page.getByRole("button", { name: "Placement notes" }).click();
+  const noteDialog = page.getByRole("dialog", { name: "Placement notes" });
+  const winner = (await page.request.get(base + `/api/competitions/${competition.id}`).then((r) => r.json())).champion;
+  await noteDialog.getByLabel("Entrant").selectOption(String(winner));
+  await noteDialog.getByLabel("Public note").fill("Won the deciding game.");
+  await noteDialog.getByRole("button", { name: "Save" }).click();
+  await noteDialog.waitFor({ state: "hidden" });
+  await visit(`/player.html?player=${users[0].player_id}`);
+  assert.equal(await page.locator("#player-silverware").isVisible(), false);
   await visit(`/player.html?game=pickleball&format=doubles&player=${users[0].player_id}#head-to-head`);
+  assert.equal(await page.locator("#player-silverware img").getAttribute("src"), "/assets/brand/m-crest.png");
   await page.getByRole("combobox", { name: "Compare against" }).fill(users[1].name);
   await page.getByRole("option", { name: new RegExp(users[1].name) }).click();
   await page.getByRole("heading", { name: "Current Elo odds" }).waitFor();
   assert.equal(await page.locator("#comparison-matches .match-record").count(), 2);
   await page.getByRole("tab", { name: "Placements" }).click();
   assert.match(await page.locator("#player-placements").innerText(), /Knockout · 1st/);
+  const placementNote = page.getByRole("button", { name: /Knockout position notes/ });
+  await placementNote.hover();
+  assert.match(await page.locator(".position-note-popover:popover-open").innerText(), /Won the deciding game/);
+  assert((await page.locator(".position-note-popover:popover-open").innerText()).includes(`Doubles with ${users[2].name}`));
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".position-note-popover:popover-open").count(), 0);
   await fits();
   for (const width of [320, 390, 700, 1440]) {
     await page.setViewportSize({ width, height: 844 });

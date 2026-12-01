@@ -866,43 +866,62 @@
         }),
     );
   }
-  document.addEventListener("click", (event) => {
-    const trigger = event.target.closest?.(
-      "button[data-seat-history], button[data-standing-note]",
-    );
-    if (!trigger) return;
-    const content = trigger.nextElementSibling.content.cloneNode(true);
-    const d = dialog(
-      trigger.dataset.standingNote || "Seat history",
-      "",
-    );
-    d.querySelector(".dialog-body").append(content);
-    d.addEventListener("close", () => trigger.focus(), { once: true });
+  let positionNoteId = 0;
+  function positionNote(details, label) {
+    if (!details.length) return "";
+    const id = "position-note-" + ++positionNoteId;
+    return `<span class="position-note"><button type="button" class="standing-note-trigger" popovertarget="${id}" aria-label="${esc(label)}" aria-describedby="${id}">*</button><span id="${id}" class="position-note-popover" popover>${details.map((detail) => `<span>${esc(detail)}</span>`).join("")}</span></span>`;
+  }
+  function previewPositionNote(trigger) {
+    const note = trigger.popoverTargetElement;
+    if (note.matches(":popover-open")) return;
+    note.dataset.preview = "";
+    note.showPopover({ source: trigger });
+  }
+  document.addEventListener("pointerover", (event) => {
+    const trigger = event.target.closest?.(".position-note > button");
+    if (trigger && event.pointerType === "mouse") previewPositionNote(trigger);
   });
+  document.addEventListener("focusin", (event) => {
+    if (event.target.matches?.(".position-note > button:focus-visible")) previewPositionNote(event.target);
+  });
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest?.(".position-note > button");
+    const note = trigger?.popoverTargetElement;
+    if (note && "preview" in note.dataset) {
+      delete note.dataset.preview;
+      event.preventDefault();
+    }
+  });
+  for (const type of ["pointerout", "focusout"]) {
+    document.addEventListener(type, (event) => {
+      const wrapper = event.target.closest?.(".position-note");
+      if (!wrapper || wrapper.contains(event.relatedTarget) ||
+        (type === "pointerout" && wrapper.querySelector(":focus-visible"))) return;
+      const note = $(".position-note-popover", wrapper);
+      if ("preview" in note.dataset && note.matches(":popover-open")) note.hidePopover();
+    });
+  }
+  document.addEventListener("beforetoggle", (event) => {
+    if (event.newState === "closed" && event.target.matches?.(".position-note-popover"))
+      delete event.target.dataset.preview;
+  }, true);
   function seatHistory(row) {
-    if (!row.seatHistory?.length) return "";
-    const names = row.players.map((p) => p.name).join(" + ");
-    const notes = [];
-    const items = row.seatHistory
-      .map((h) => {
-        const transfer = h.type === "transfer";
-        const label = transfer ? "Permanent transfer" : "One-match substitute";
-        const detail = transfer
-          ? h.incoming + " took over from " + h.outgoing
-          : h.incoming + " for " + h.outgoing + " · " + h.label;
-        const when = transfer
-          ? "Effective"
-          : h.played_at
-            ? "Played"
-            : h.scheduled
-              ? "Scheduled"
-              : "Assigned";
-        const date = new Date(h.time).toLocaleString();
-        notes.push(`${detail}. ${when} ${date}.`);
-        return `<li><strong>${label}</strong><div>${esc(detail)}</div><small>${when} ${esc(date)}</small></li>`;
-      })
-      .join("");
-    return `<button type="button" class="seat-history-trigger" data-seat-history title="${esc(notes.join(" "))}" aria-haspopup="dialog" aria-label="Seat history for ${esc(names)}">*</button><template><p>Current seat holder · <strong>${esc(names)}</strong></p><ul class="seat-history-list">${items}</ul></template>`;
+    return (row.seatHistory || []).map((h) => {
+      const transfer = h.type === "transfer";
+      const detail = transfer
+        ? h.incoming + " took over from " + h.outgoing
+        : h.incoming + " substituted for " + h.outgoing + " · " + h.label;
+      return detail + " · " + new Date(h.time).toLocaleString();
+    });
+  }
+  function qualificationNote(qualification, round) {
+    const names = qualification.others.join(", ");
+    if (qualification.exact)
+      return qualification.incoming ? `Took ${names}’s spot in the ${round}.`
+        : `${names} took this spot in the ${round}.`;
+    return qualification.incoming ? `Added to the ${round} lineup. Qualifiers who did not enter: ${names}.`
+      : `Qualified but did not enter the ${round}. Added to the lineup: ${names}.`;
   }
   const standingsLabels = {
     "division-winner": "Division winner",
@@ -920,6 +939,14 @@
       .join("");
     return items ? `<ul class="standings-legend" aria-label="Standings legend">${items}</ul>` : "";
   }
+  function standingsScopePicker(root, views, selected, render) {
+    const choices = views.map(({ value, label }) => [value, label]);
+    const current = views.some((view) => view.value === selected) ? selected : "conferences";
+    root.insertAdjacentHTML("afterbegin", select("Standings", "division-table", choices, current));
+    const chooser = $("#field-division-table", root);
+    chooser.onchange = () => render(views.find((view) => view.value === chooser.value).tables);
+    chooser.onchange();
+  }
   function standingsTable(c, rows, highlight = [], { legend = true } = {}) {
     const kind = APP.games.find((g) => g.slug === c.game)?.kind;
     const withdrawn = new Map(
@@ -931,34 +958,34 @@
     const changes = c.qualificationChanges;
     const replaced = new Set(changes?.outgoing);
     const replacements = new Set(changes?.incoming);
-    const replacementNames = (c.entries || [])
-      .filter((entry) => replacements.has(entry.id))
-      .map((entry) => entry.players.map((p) => p.name).join(" + "));
+    const entrants = new Map((c.entries || []).map((entry) => [entry.id, entry]));
+    const entryNames = (ids) => [...ids].map((id) =>
+      entrants.get(id)?.players.map((p) => p.name).join(" + "),
+    ).filter(Boolean);
     const round = c.kind === "league" ? "playoffs" : "knockout stage";
     const standingNote = (row) => {
-      const wasReplaced = replaced.has(row.entry);
-      const isWithdrawn = withdrawn.has(row.entry);
-      if (!wasReplaced && !isWithdrawn) return "";
-      const names = row.players.map((p) => p.name).join(" + ");
-      const title = isWithdrawn ? "Withdrawal note" : "Qualification note";
-      const details = [];
-      if (isWithdrawn) {
+      const details = seatHistory(row);
+      if (withdrawn.has(row.entry)) {
         const { withdrawnAt, withdrawalRecordedAt } = withdrawn.get(row.entry);
         if (withdrawnAt != null) {
           const date = new Date(withdrawnAt).toLocaleDateString(undefined, { dateStyle: "long" });
           details.push(withdrawnAt === withdrawalRecordedAt
-            ? `${names}’s withdrawal was recorded on ${date}.`
-            : `${names}’s final run of forfeits began on ${date}.`);
-        } else details.push(`No withdrawal date was recorded for ${names}.`);
+            ? `Withdrawal recorded on ${date}.`
+            : `Final run of forfeits began on ${date}.`);
+        } else details.push("Withdrew from the league.");
       }
-      if (wasReplaced) {
-        details.push(
-          replaced.size === 1 && replacementNames.length === 1
-            ? `${replacementNames[0]} took ${names}’s spot in the ${round}.`
-            : `${names} qualified through the standings. The final ${round} lineup added ${replacementNames.join(", ")}.`,
-        );
+      if (replaced.has(row.entry) || replacements.has(row.entry)) {
+        const incoming = replacements.has(row.entry);
+        details.push(qualificationNote({
+          incoming,
+          exact: replaced.size === 1 && replacements.size === 1,
+          others: entryNames(incoming ? replaced : replacements),
+        }, round));
       }
-      return `<button type="button" class="standing-note-trigger" data-standing-note="${title}" title="${esc(details.join(" "))}" aria-haspopup="dialog" aria-label="${title} for ${esc(names)}">*</button><template>${details.map((detail) => `<p>${esc(detail)}</p>`).join("")}</template>`;
+      const notes = entrants.get(row.entry)?.placement_notes;
+      if (notes?.standings) details.push(notes.standings);
+      if (notes?.knockout) details.push(`${round === "playoffs" ? "Playoffs" : "Knockout"} · ${notes.knockout}`);
+      return positionNote(details, "Position notes for " + row.players.map((p) => p.name).join(" + "));
     };
     const progress = (row) => {
       const state = c.projection?.rows.find((item) => item.entry === row.entry);
@@ -1012,7 +1039,7 @@
         const cells = columns
           .map((key) => `<td data-stat="${key}">${statText(row, key)}</td>`)
           .join("");
-        return `<tr${progressAttrs}${standing ? ` data-standing="${standing}"` : ""}${row.players.some((p) => highlight.includes(p.id)) ? ' class="match-standings-highlight"' : ""}><td class="standings-rank">${row.position}</td><td class="standings-player">${row.pool ? `<span class="chip">Group ${esc(row.pool)}</span> ` : ""}<span class="seat-identity">${row.players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name))).join(" + ")}${standingNote(row)}${seatHistory(row)}</span>${standing ? `<span class="sr-only">${standingsLabels[standing]}</span>` : ""}</td>${cells}</tr>`;
+        return `<tr${progressAttrs}${standing ? ` data-standing="${standing}"` : ""}${row.players.some((p) => highlight.includes(p.id)) ? ' class="match-standings-highlight"' : ""}><td class="standings-rank">${row.position}${standingNote(row)}</td><td class="standings-player">${row.pool ? `<span class="chip">Group ${esc(row.pool)}</span> ` : ""}<span class="seat-identity">${row.players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name))).join(" + ")}</span>${standing ? `<span class="sr-only">${standingsLabels[standing]}</span>` : ""}</td>${cells}</tr>`;
       })
       .join("");
     return `${legend ? standingsLegend(statuses) : ""}<div class="table-wrap competition-standings-table stat-table"><table><thead><tr><th scope="col" class="standings-rank">#</th><th scope="col" class="standings-player">${c.format === "doubles" ? "Pair" : "Player"}</th>${headings}</tr></thead><tbody>${body}</tbody></table></div>`;
@@ -1054,6 +1081,9 @@
     matchTable,
     standingsTable,
     standingsLegend,
+    standingsScopePicker,
+    positionNote,
+    qualificationNote,
   };
   APP.shell = Promise.all([APP.ready, APP.dom]).then(async () => {
     UI.standingsStats = await import("./standings-stats.js");
@@ -1312,24 +1342,16 @@
     ) {
       $$(".game-badge.live").forEach((badge) => badge.remove());
       $(".games-grid").classList.add("uniform-game-grid");
+      const [people, recent] = await Promise.all([APP.api("home-players"), APP.api("recent-results")]);
+      const peopleCount = ({ players, profiles, photos }) =>
+        `${photos.length ? `<span class="home-photo-stack" aria-hidden="true">${photos.map((p) => avatar(p.name, "avatar-sm", p.photo)).join("")}</span>` : ""}<span class="home-people-counts"><b>${count(players, "player")}</b> <small>(${count(profiles, "profile")})</small></span>`;
+      $(".home-players").innerHTML = peopleCount(people.group);
       $$(".games-grid .game-card").forEach((card) => {
         card.classList.remove("large", "small");
+        const slug = new URL(card.href).searchParams.get("game") || "eafc27";
         $(".game-card-foot", card).innerHTML =
-          `<span class="game-card-cta">Open game ${icon("arrow", 16)}</span>`;
+          `<span class="home-tile-players">${peopleCount(people.games[slug])}</span><span class="game-card-cta">Open game ${icon("arrow", 16)}</span>`;
       });
-      const p = await APP.api("players?limit=5");
-      if ($(".home-players .avatar-stack"))
-        $(".home-players .avatar-stack").innerHTML = p.rows
-          .map((p) => avatar(p.name, "avatar-sm", p.photo))
-          .join("");
-      text(".home-players-copy b", count(p.total, "player"));
-      text(".home-players-copy span", "One group. Independent game records.");
-      $(".home-players .avatar-stack")?.setAttribute(
-        "aria-label",
-        "Group players",
-      );
-      $$(".game-card .avatar-stack").forEach((e) => (e.innerHTML = ""));
-      const recent = await APP.api("recent-results");
       const { renderHomeResults } = await import("./home-results.js");
       renderHomeResults($(".last-approved-band"), recent.rows);
       document.body.dataset.ready = "true";

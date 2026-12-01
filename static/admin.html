@@ -44,6 +44,7 @@
   <div class="segmented settings-tabs" role="tablist" aria-label="Admin sections">
     <button type="button" role="tab" id="adt-games" aria-controls="adp-games" aria-selected="true">Games</button>
     <button type="button" role="tab" id="adt-people" aria-controls="adp-people" aria-selected="false" tabindex="-1">People</button>
+    <button type="button" role="tab" id="adt-roles" aria-controls="adp-roles" aria-selected="false" tabindex="-1" hidden>Roles</button>
     <button type="button" role="tab" id="adt-themes" aria-controls="adp-themes" aria-selected="false" tabindex="-1">Themes</button>
   </div>
 
@@ -77,6 +78,17 @@
         <div class="form-actions">
           <button class="btn btn-outline" type="button" data-demo="Invites are demo placeholders. In the real app they create a join link for the group."><span data-icon="plus" data-size="18"></span> Invite player</button>
         </div>
+      </section>
+
+      <section class="settings-card panel" id="adp-roles" role="tabpanel" aria-labelledby="adt-roles" hidden>
+        <h2>Game admin roles</h2>
+        <div id="role-choice"></div>
+        <h3>Assigned accounts</h3>
+        <div id="role-members"></div>
+        <h3>Add accounts</h3>
+        <div class="field"><label for="role-search">Search accounts</label><input class="input" id="role-search" type="search"></div>
+        <div id="role-candidates"></div>
+        <p id="role-status" role="status"></p>
       </section>
 
       <section class="settings-card panel" id="adp-themes" role="tabpanel" aria-labelledby="adt-themes" hidden>
@@ -151,6 +163,6 @@
 
 <script src="js/data.js?v=table-tennis-20261112"></script>
 <script src="js/ui.js?v=table-tennis-20261112"></script>
-<script src="js/admin.js?v=player-records"></script>
+<script src="js/admin.js?v=role-management"></script>
 </body>
 </html>

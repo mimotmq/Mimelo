@@ -95,26 +95,21 @@ APP.run(async () => {
       provisional: $('input[value="Provisional"]', root).checked ? "1" : "0",
     });
   }
-  const overviewFilters = $("#overview-ranking-filters"),
-    rankingsFilters = $("#ranking-filters"),
-    overviewParams = rankingFilters(overviewFilters),
+  const rankingsFilters = $("#ranking-filters"),
     rankingsParams = rankingFilters(rankingsFilters);
   const formats = hasDoubles ? ["singles", "doubles"] : ["singles"];
-  let overviewRequest = 0;
   async function loadOverviewRankings() {
-    const current = ++overviewRequest;
     const [singles, doubles] = await Promise.all(formats.map((format) =>
-      APP.api(`games/${APP.slug}/rankings?format=${format}&limit=5&${overviewParams()}`),
+      APP.api(`games/${APP.slug}/rankings?format=${format}&limit=5&provisional=0`),
     ));
-    if (current !== overviewRequest) return;
     const leader = singles.rows[0];
     text("#stat-leader", leader?.name || "—");
-    text("#stat-leader-foot", leader ? UI.elo(leader) + " Elo" : "No ratings match the filters");
+    text("#stat-leader-foot", leader ? UI.elo(leader) + " Elo" : "No established ratings yet");
     const table = $("#overview-table").closest("table");
     const headings = "<tr><th>#</th><th>Player</th><th>Elo</th><th>W</th><th>L</th></tr>";
     const rows = (result) => result.rows.map((p) =>
-      `<tr><td>${p.rank}</td><td>${rankingPlayer(p)}</td><td class="num">${UI.elo(p)}</td><td>${p.w || 0}</td><td>${p.l || 0}</td></tr>`,
-    ).join("") || '<tr><td colspan="5">No ratings match the filters.</td></tr>';
+      `<tr><td>${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num">${UI.elo(p)}</td><td>${p.w || 0}</td><td>${p.l || 0}</td></tr>`,
+    ).join("") || '<tr><td colspan="5">No established ratings yet.</td></tr>';
     $("thead", table).innerHTML = headings;
     $("#overview-table").innerHTML = rows(singles);
     if (doubles) {
@@ -128,13 +123,6 @@ APP.run(async () => {
       section.innerHTML = `<h3 class="panel-body">Doubles Elo rankings</h3><div class="table-wrap"><table><thead>${headings}</thead><tbody>${rows(doubles)}</tbody></table></div>`;
     }
   }
-  function rankingPlayer(player) {
-    const markers = ["UVA", "DC"].filter((marker) => player.profile?.markers?.includes(marker));
-    return UI.playerLink(player) + (markers.length
-      ? `<small class="ranking-markers">${markers.join(" · ")}</small>`
-      : "");
-  }
-  overviewFilters.onchange = () => loadOverviewRankings().catch((e) => UI.toast(e.message));
   async function overview() {
     const [s, recent, pending, tournaments] = await Promise.all([
       APP.api(`games/${APP.slug}/summary`),
@@ -252,7 +240,7 @@ APP.run(async () => {
         const result = await APP.api(`games/${APP.slug}/rankings?format=${format}&offset=${offset}&${rankingsParams()}`);
         if (current !== request || !section.isConnected) return;
         $("tbody", section).innerHTML = result.rows.map((p) =>
-          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${rankingPlayer(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}</td></tr>`
+          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}</td></tr>`
         ).join("") || '<tr><td colspan="5">No ratings match the filters.</td></tr>';
         UI.pager(section, result, (page) => load(page).catch((e) => UI.toast(e.message)));
       };
@@ -281,7 +269,9 @@ APP.run(async () => {
     text("#league-title", "Competition standings");
     text("#league-sub", "Accepted results only");
     text("#league-matchday", "");
+    let leagueRequest = 0;
     const load = async () => {
+      const current = ++leagueRequest;
       let out = $("#live-league-table");
       if (!out) {
         out = document.createElement("div");
@@ -296,7 +286,22 @@ APP.run(async () => {
         APP.api("competitions/" + chooser.value),
         APP.api(`competitions/${chooser.value}/projection`),
       ]);
+      if (current !== leagueRequest) return;
       const c = { ...detail, projection };
+      if (c.settings.conferenceLayout && c.standings[""]?.length) {
+        const { conferenceStandings, conferenceViews } = await import("./standings-scopes.js");
+        if (current !== leagueRequest) return;
+        const overall = c.standings[""];
+        const scopes = conferenceStandings(c.settings.conferenceLayout, overall, c.fixtures);
+        const tables = document.createElement("div");
+        out.replaceChildren(tables);
+        UI.standingsScopePicker(out, conferenceViews(overall, scopes), "conferences", (sections) => {
+          tables.innerHTML = sections.map(({ label, rows }) =>
+            `<h3 class="panel-body">${esc(label)}</h3>${UI.standingsTable(c, rows)}`,
+          ).join("");
+        });
+        return;
+      }
       out.innerHTML =
         Object.entries(c.standings)
           .map(

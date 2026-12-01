@@ -458,5 +458,28 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   await page.locator('#ranking-filters input[value="Provisional"]').check();
   await page.locator('#elo-body td[data-label="Record"]').first().waitFor();
   assert.match(await page.locator('#elo-body td[data-label="Record"]').first().innerText(), /^\d+-\d+-\d+$/);
+
+  const fill = await call("POST", "/api/players", { name: "Homepage Fill-in" });
+  const rosterMatch = await call("POST", "/api/games/smash/matches", {
+    format: "singles", sides: [[users[0].player_id], [fill.id]],
+    score: { bestOf: 1, games: [{ a: 3, b: 1, fighters: ["Mario", "Link"], stage: "Battlefield" }] },
+  });
+  await call("POST", `/api/matches/${rosterMatch.id}/accept`, { revision: 1 });
+  const photo = "/assets/smash/fighters/1.png";
+  app.db.prepare("UPDATE players SET photo=? WHERE id=?").run(photo, users[0].player_id);
+  const checkCounts = async (photos) => {
+    await page.goto(base);
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const roster = page.locator('.game-card[data-tone="smash"] .home-tile-players');
+    assert.equal(await roster.innerText(), "3 players (2 profiles)");
+    assert.equal(await roster.locator(".home-photo-stack img").count(), photos);
+    assert.equal(await roster.locator(".avatar").count(), photos);
+  };
+  await checkCounts(0);
+  await page.request.post(base + "/api/login", {
+    headers: { "x-mimelo-request": "1" },
+    data: { identity: users[0].handle, password: "HomeResultsPassword!" },
+  });
+  await checkCounts(1);
   assert.deepEqual(errors, []);
 });

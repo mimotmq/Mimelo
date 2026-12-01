@@ -79,6 +79,20 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
   });
   const drawn = await call(`competitions/${league.id}/draw`, {}),
     [a, b] = drawn.entries.map((e) => e.id).sort((x, y) => x - y);
+  const conferenceLeague = await call("competitions", {
+    game: "eafc27", name: "Conference rankings", kind: "league",
+    entries: ids.slice(0, 4).map((id) => [id]),
+  });
+  await call(`competitions/${conferenceLeague.id}/conferences`, { layout: {
+    conferences: ["Division Wasp", "Division Vespa"].map((name, i) => ({ name, divisions: [{
+      name, entries: conferenceLeague.entries.slice(i * 2, i * 2 + 2).map((e) => e.id),
+    }] })),
+    wildcards: 0, games: { division: 1, conference: 0, cross: 0 }, crossovers: [],
+  } }, "PATCH");
+  await call(`competitions/${conferenceLeague.id}/draw`, {});
+  await call(`competitions/${league.id}/entries/${a}/note`, {
+    stage: "standings", note: "Standings note for the organizer’s example.",
+  }, "PATCH");
   for (const f of drawn.fixtures) {
     const winner = [f.a, f.b].includes(a)
       ? a
@@ -122,6 +136,22 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
     await page.evaluate(() => document.fonts.ready);
   }
   mkdirSync("artifacts", { recursive: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(`/competition.html?game=eafc27&id=${conferenceLeague.id}&view=table`);
+  const standingsScope = page.locator("#field-division-table");
+  const conferenceSections = page.locator("#comp-table-wrap .standings-section");
+  assert.deepEqual(await conferenceSections.locator("h3").allTextContents(), ["Division Wasp", "Division Vespa"]);
+  await standingsScope.selectOption("overall");
+  assert.equal(await conferenceSections.locator("tbody tr").count(), 4);
+  await standingsScope.selectOption({ label: "Division Vespa" });
+  assert.deepEqual(await conferenceSections.locator("tbody .standings-rank").allTextContents(), ["1", "2"]);
+  await visit("/game.html?game=eafc27&view=rankings");
+  await page.getByRole("tab", { name: "League table" }).click();
+  await page.getByLabel("Competition table").selectOption(String(conferenceLeague.id));
+  await standingsScope.waitFor();
+  assert.deepEqual(await page.locator("#live-league-table h3").allTextContents(), ["Division Wasp", "Division Vespa"]);
+  await standingsScope.selectOption("overall");
+  assert.equal(await page.locator("#live-league-table tbody tr").count(), 4);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     await visit(`/competition.html?game=eafc27&id=${league.id}&view=table`);
@@ -131,6 +161,12 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
     assert.match(await info.innerText(), /Singles/);
     await page.keyboard.press("Escape");
     await info.waitFor({ state: "hidden" });
+    const positionNote = page.locator("#comp-table-wrap .standings-rank").getByRole("button", { name: /Position notes/ });
+    await positionNote.hover();
+    const visibleNote = page.locator(".position-note-popover:popover-open");
+    assert.match(await visibleNote.innerText(), /Standings note for the organizer’s example/);
+    await page.keyboard.press("Escape");
+    await visibleNote.waitFor({ state: "hidden" });
     if (width === 1440) {
       const bounds = await Promise.all([".competition-masthead", "[role=tablist]", "#cp-table"]
         .map((selector) => page.locator(selector).first().boundingBox()));

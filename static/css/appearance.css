@@ -21,6 +21,7 @@
 :is(.avatar, .avatar-stack .avatar, .player-id .avatar, .last-approved-band .avatar):has(> img),
 img.directory-avatar {
   background: transparent;
+  border-radius: 0;
   box-shadow: none;
 }
 .home-players .avatar-stack:has(.avatar > img) {

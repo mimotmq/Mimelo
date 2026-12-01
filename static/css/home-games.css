@@ -34,8 +34,31 @@
   line-height: 1.5;
 }
 .uniform-game-grid .game-card-foot {
-  justify-content: flex-start;
+  display: grid;
+  justify-items: start;
   margin-top: 0;
+}
+.home-tile-players {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  min-height: 24px;
+  font-size: .85rem;
+}
+.home-photo-stack {
+  display: inline-flex;
+  gap: 3px;
+}
+.home-photo-stack .avatar {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.home-people-counts small {
+  margin-inline-start: 2px;
+  color: var(--tone-muted, var(--muted));
+  font-size: .84em;
 }
 .uniform-game-grid .game-card-cta {
   display: inline-flex;

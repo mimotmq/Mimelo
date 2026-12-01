@@ -529,6 +529,26 @@ export async function createApp(options = {}) {
       })),
   );
   app.get("/api/games/:game", async (req) => game(req.params.game));
+  app.get("/api/home-players", async (req) => {
+    const roster = `FROM players p
+      LEFT JOIN accounts a ON a.player_id=p.id AND a.active=1
+      WHERE json_extract(p.profile,'$.merged_into') IS NULL
+        AND (@game IS NULL OR EXISTS (
+          SELECT 1 FROM match_players mp JOIN matches m ON m.id=mp.match_id
+          WHERE mp.player_id=p.id AND m.game=@game AND m.status<>'voided'
+        ))`;
+    const counts = db.prepare(`SELECT COUNT(*) players, COUNT(a.id) profiles ${roster}`);
+    const photos = req.user?.approved && db.prepare(`SELECT p.name,p.photo ${roster}
+      AND p.photo IS NOT NULL AND p.photo<>'' ORDER BY RANDOM() LIMIT 3`);
+    const summary = (game) => ({
+      ...counts.get({ game }),
+      photos: photos ? photos.all({ game }) : [],
+    });
+    return {
+      group: summary(null),
+      games: Object.fromEntries(db.prepare("SELECT slug FROM games").pluck().all().map((slug) => [slug, summary(slug)])),
+    };
+  });
   app.patch("/api/games/:game/weights", async (req) => {
     const u = gameAdmin(req, req.params.game),
       g = game(req.params.game),
@@ -653,7 +673,7 @@ export async function createApp(options = {}) {
   });
   app.get("/api/players/:id/placements", async (req) => {
     const id = integer(req.params.id, 1);
-    return playerPlacements(db, id);
+    return playerPlacements(db, id, req.user);
   });
   app.get("/api/players/:id/head-to-head", async (req) => {
     const id = integer(req.params.id, 1);
@@ -1519,6 +1539,27 @@ export async function createApp(options = {}) {
       return { ok: true };
     });
   });
+  app.patch("/api/competitions/:id/entries/:entry/note", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      const entry = integer(req.params.entry, 1);
+      const { stage, note } = req.body || {};
+      assert((stage === "standings" && c.kind !== "knockout") ||
+        (stage === "knockout" && (c.kind !== "league" || c.settings.playoffs)),
+      "Choose a stage in this competition.");
+      assert(typeof note === "string" && note.trim().length <= 500, "Enter a note of up to 500 characters.");
+      const row = db.prepare("SELECT placement_notes FROM entrants WHERE id=? AND competition_id=?").get(entry, c.id);
+      assert(row, "Entry not found.", 404);
+      const notes = json(row.placement_notes);
+      if (note.trim()) notes[stage] = note.trim();
+      else delete notes[stage];
+      db.prepare("UPDATE entrants SET placement_notes=? WHERE id=?").run(JSON.stringify(notes), entry);
+      audit(db, user, "competition.placement-note", c.id, { entry, stage, note: notes[stage] || "" });
+      return { notes };
+    });
+  });
   app.delete("/api/competitions/:id/entries/:entry", async (req) => {
     const u = participant(req);
     return tx(() => {
@@ -2210,6 +2251,26 @@ export async function createApp(options = {}) {
       issueLink(db, req.body.kind, integer(req.body.target, 1), signed(req)),
     ),
   );
+  app.get("/api/admin/roles", async (req) => {
+    const viewer = site(req);
+    const slug = game(req.query.game).slug;
+    const { limit, offset } = page(req.query);
+    const search = `%${String(req.query.q || "").slice(0, 80)}%`;
+    const name = viewer.approved ? "p.name" : "public_player_name(p.name)";
+    const accounts = `FROM accounts a JOIN players p ON p.id=a.player_id
+      LEFT JOIN game_admins r ON r.account_id=a.id AND r.game=?`;
+    const columns = "SELECT p.id,p.name,a.id account_id,a.handle";
+    const candidates = `${accounts} WHERE r.account_id IS NULL AND a.site_admin=0
+      AND (${name} LIKE ? OR a.handle LIKE ?)`;
+    const visible = (row) => playerFor(viewer, row);
+    return {
+      members: db.prepare(`${columns} ${accounts} WHERE r.account_id IS NOT NULL ORDER BY ${name},p.id`).all(slug).map(visible),
+      rows: db.prepare(`${columns} ${candidates} ORDER BY ${name},p.id LIMIT ? OFFSET ?`).all(slug, search, search, limit, offset).map(visible),
+      total: db.prepare(`SELECT COUNT(*) n ${candidates}`).get(slug, search, search).n,
+      limit,
+      offset,
+    };
+  });
   app.post("/api/admin/roles", async (req) => {
     const u = site(req),
       b = req.body;
