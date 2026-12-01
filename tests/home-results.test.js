@@ -297,12 +297,12 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
           icons.map((el) => el.getAttribute("aria-label")),
         ),
       [
-        "Home Player 0: Mario",
-        "Home Player 0: Luigi",
-        "Home Player 0: Kirby",
-        "Home Player 1: Link",
-        "Home Player 1: Samus",
-        "Home Player 1: Fox",
+        "Home 0: Mario",
+        "Home 0: Luigi",
+        "Home 0: Kirby",
+        "Home 1: Link",
+        "Home 1: Samus",
+        "Home 1: Fox",
       ],
     );
     assert.deepEqual(
@@ -455,6 +455,7 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + "/game.html?game=eafc27&view=rankings");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
+  await page.locator('#ranking-filters input[value="Provisional"]').check();
   await page.locator('#elo-body td[data-label="Record"]').first().waitFor();
   assert.match(await page.locator('#elo-body td[data-label="Record"]').first().innerText(), /^\d+-\d+-\d+$/);
   assert.deepEqual(errors, []);

@@ -114,6 +114,7 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   const match = await call("POST", "/api/games/pickleball/matches", {
     format: "doubles",
     sides,
+    played_at: Date.UTC(2024, 5, 12, 16),
     score: {
       bestOf: 3,
       target: 11,
@@ -126,6 +127,16 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   });
   await call("POST", `/api/matches/${match.id}/accept`, { revision: 1 });
   await call("POST", `/api/matches/${match.id}/elo`, { revision: 1 });
+  const compare = (opponent) => call("GET", `/api/players/${users[0].player_id}/head-to-head?game=pickleball&format=doubles&opponent=${opponent}`);
+  const opposing = await compare(users[1].player_id);
+  assert.equal(opposing.total, 1);
+  assert.equal(opposing.wins, 1);
+  assert.equal(opposing.score_for, 2);
+  assert.equal(opposing.rows[0].id, match.id);
+  assert(opposing.odds.outcomes[0].probability > 0.5);
+  assert.equal((await compare(users[2].player_id)).total, 0);
+  const day = await call("GET", `/api/matches?game=pickleball&from=${Date.UTC(2024, 5, 12)}&until=${Date.UTC(2024, 5, 13)}`);
+  assert.deepEqual(day.rows.map((m) => m.id), [match.id]);
   const doubles = await call(
     "GET",
     "/api/games/pickleball/rankings?format=doubles",
@@ -248,6 +259,34 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
     data: { identity: "pickle0", password },
   });
   mkdirSync("artifacts", { recursive: true });
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await visit("/");
+    const names = page.locator(`.recent-results-list:not(.recent-results-copy) [data-match="${match.id}"] .tennis-score-player`).first();
+    const box = await names.evaluate((cell) => {
+      const [first, second] = cell.querySelectorAll(".score-player-identity");
+      return {
+        fits: first.scrollWidth <= first.clientWidth + 1,
+        stacked: first.getBoundingClientRect().bottom <= second.getBoundingClientRect().top,
+      };
+    });
+    assert.deepEqual(box, { fits: true, stacked: true });
+    await visit(`/competition.html?game=pickleball&id=${competition.id}`);
+    await page.locator("#ct-bracket").click();
+    await page.locator(`#cp-bracket [data-score-button="${fixture.id}"]`).click();
+    const popover = page.locator(".fixture-score-popover:popover-open");
+    assert.deepEqual(await popover.locator('th[scope="row"]').first().locator("span").allTextContents(), [users[0].name, users[2].name]);
+    assert(await popover.locator('th[scope="row"]').first().evaluate((cell) => cell.scrollWidth <= cell.clientWidth + 1));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(`/player.html?game=pickleball&format=doubles&player=${users[0].player_id}#head-to-head`);
+  await page.getByRole("combobox", { name: "Compare against" }).fill(users[1].name);
+  await page.getByRole("option", { name: new RegExp(users[1].name) }).click();
+  await page.getByRole("heading", { name: "Current Elo odds" }).waitFor();
+  assert.equal(await page.locator("#comparison-matches .match-record").count(), 2);
+  await page.getByRole("tab", { name: "Placements" }).click();
+  assert.match(await page.locator("#player-placements").innerText(), /Knockout · 1st/);
+  await fits();
   for (const width of [320, 390, 700, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await visit("/game.html?game=pickleball");
@@ -265,6 +304,7 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
       assert.equal(await page.locator(".game-mobile-nav").isVisible(), false);
     }
     await page.locator('.sidebar [data-view="rankings"]').click();
+    await page.locator('#ranking-filters input[value="Provisional"]').check();
     await page.locator('#panel-doubles .game-ranking-row').first().waitFor();
     assert.equal(await page.locator("#tab-doubles").getAttribute("aria-selected"), "true");
     assert.equal(await page.locator('.ranking-format-table[data-format="doubles"] .game-ranking-row').count(), 4);
@@ -300,6 +340,11 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   await page.waitForFunction(
     () => document.querySelectorAll("#matches-body .match-record").length === 3,
   );
+  await page.locator("#match-day").fill("2024-06-12");
+  await page.waitForFunction(() => document.querySelectorAll("#matches-body .match-record").length === 1);
+  assert.equal(await page.locator("#matches-body [data-match]").getAttribute("data-match"), String(match.id));
+  await page.getByRole("button", { name: "Clear date" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("#matches-body .match-record").length === 3);
   await page.locator("#match-search").fill("Nobody matches this");
   await page.waitForFunction(() =>
     document

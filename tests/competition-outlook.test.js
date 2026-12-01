@@ -133,6 +133,34 @@ test("48-team group format advances 24 automatic and eight best third-place team
   assert.equal(projection.rows.filter((r) => r.group_winner).length, 12);
 });
 
+test("player placements show league position, playoff qualification, and the round reached", async (t) => {
+  const { ids, call, create, record } = await setup(t);
+  const league = await create({ playoffs: true, playoffCount: 2 }, "league", "eafc27", ids.slice(0, 4));
+  const placements = async (player, competition) =>
+    (await call("GET", `players/${player}/placements`)).find((row) => row.id === competition.id);
+  const playerFor = (competition, entry) =>
+    competition.entries.find((team) => team.id === entry).players[0].id;
+  assert.equal((await placements(ids[0], league)).table.complete, false);
+  for (const fixture of league.fixtures)
+    await record(league, fixture, Number(fixture.a < fixture.b), Number(fixture.a > fixture.b));
+  const playoffs = await call("GET", `competitions/${league.id}`);
+  const [leader, runnerUp, third] = playoffs.standings[""];
+  const eliminated = await placements(playerFor(playoffs, third.entry), league);
+  assert.deepEqual(eliminated.table, { pool: "", complete: true, place: 3 });
+  assert.deepEqual(eliminated.knockout, { state: "not_qualified" });
+  const final = playoffs.fixtures.find((fixture) => fixture.stage === "final");
+  await record(playoffs, final, Number(final.a === runnerUp.entry), Number(final.b === runnerUp.entry));
+  assert.deepEqual((await placements(playerFor(playoffs, runnerUp.entry), league)).knockout, { place: 1 });
+  const second = await placements(playerFor(playoffs, leader.entry), league);
+  assert.equal(second.table.place, 1);
+  assert.deepEqual(second.knockout, { place: 2 });
+
+  const cup = await create({}, "knockout");
+  const quarterfinal = cup.fixtures.find((fixture) => fixture.status === "ready");
+  await record(cup, quarterfinal);
+  assert.deepEqual((await placements(playerFor(cup, quarterfinal.b), cup)).knockout, { best: 8 });
+});
+
 test("cross-group ties pause progression, reject unrelated choices, and accept an audited admin decision", async (t) => {
   const { app, call, create, record } = await setup(t, 6);
   let c = await create({

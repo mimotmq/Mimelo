@@ -7,7 +7,7 @@ import { defaultTiebreaks, statCatalog } from "../static/js/standings-stats.js";
 import { assert, integer, json, organizer, audit, notify } from "./db.js";
 import { randomInt } from "node:crypto";
 import { catalogImage } from "./catalog-images.js";
-import { profileNationalities } from "./profile.js";
+import { playerFor, playerNameFor, profileNationalities } from "./profile.js";
 import {
   rankTable,
   qualificationChanges,
@@ -1222,5 +1222,43 @@ export function serializeCompetition(db, c) {
     fixtures: fs,
     standings: tables,
     players: es.reduce((n, e) => n + e.players.length, 0),
+  };
+}
+
+function rosterChangesFor(viewer, changes) {
+  return changes.map((change) => ({
+    ...change,
+    outgoing: playerNameFor(viewer, change.outgoing),
+    incoming: playerNameFor(viewer, change.incoming),
+  }));
+}
+
+export function standingsNamesFor(viewer, rows) {
+  if (viewer?.approved) return rows;
+  return rows.map((row) => ({
+    ...row,
+    players: row.players.map((player) => playerFor(viewer, player)),
+    seatHistory: rosterChangesFor(viewer, row.seatHistory),
+  }));
+}
+
+export function competitionNamesFor(viewer, competition) {
+  if (viewer?.approved) return competition;
+  return {
+    ...competition,
+    organizers: competition.organizers.map((player) => playerFor(viewer, player)),
+    entries: competition.entries.map((entry) => ({
+      ...entry,
+      players: entry.players.map((player) => playerFor(viewer, player)),
+      changes: rosterChangesFor(viewer, entry.changes),
+      substitutes: rosterChangesFor(viewer, entry.substitutes),
+    })),
+    fixtures: competition.fixtures.map((fixture) => ({
+      ...fixture,
+      priorLineups: fixture.priorLineups.map((player) => playerFor(viewer, player)),
+    })),
+    standings: Object.fromEntries(Object.entries(competition.standings)
+      .map(([pool, rows]) => [pool, standingsNamesFor(viewer, rows)])),
+    extraStandings: standingsNamesFor(viewer, competition.extraStandings),
   };
 }

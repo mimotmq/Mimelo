@@ -12,7 +12,7 @@ import { getCompetition, locked, progress, entries } from "./competitions.js";
 import { organizer } from "./db.js";
 import { ratingProgress, ESTABLISHED_MATCHES } from "./ratings.js";
 import { catalogImage, smashMedia } from "./catalog-images.js";
-import { profileNationalities } from "./profile.js";
+import { playerFor, profileNationalities } from "./profile.js";
 export function members(db, id) {
   return db
     .prepare(
@@ -62,7 +62,7 @@ export function serializeMatch(db, m, user) {
     score: json(m.score),
     rules: json(m.rules),
     team_snapshot: m.team_snapshot ? json(m.team_snapshot) : null,
-    participants: members(db, m.id),
+    participants: members(db, m.id).map((player) => playerFor(user, player)),
     smash_games:
       json(m.rules).kind === "smash" ? smashMedia(db, json(m.score)) : [],
     teams:

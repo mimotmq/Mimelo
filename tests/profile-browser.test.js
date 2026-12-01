@@ -209,6 +209,8 @@ test("global profiles show real game records, nationalities use flags, and admin
     });
     for (const game of ["tennis", "tt", "pickleball"]) {
       await visit(`/game.html?game=${game}&view=rankings`);
+      await page.locator('#ranking-filters input[value="Provisional"]').check();
+      await page.locator("#elo-body .country-flag").first().waitFor({ state: "attached" });
       assert.equal(await page.locator("#elo-body .country-flag").count(), 3);
       assert.deepEqual(
         await page.locator('#elo-body td[data-label="Peak"]').allTextContents(),
@@ -226,6 +228,10 @@ test("global profiles show real game records, nationalities use flags, and admin
   await page.locator("#adt-people").click();
   await page.locator(`[data-person="${fill.id}"]`).click();
   const dialog = page.locator("dialog[open]");
+  await dialog.getByLabel("UVA", { exact: true }).check();
+  await dialog.getByRole("button", { name: "Save markers" }).click();
+  await page.locator("#toast").filter({ hasText: "Player markers saved." }).waitFor();
+  assert.deepEqual((await call(`players/${fill.id}`, undefined, "GET")).profile.markers, ["UVA"]);
   const image = await sharp({
     create: { width: 30, height: 30, channels: 4, background: "#4682b4" },
   })

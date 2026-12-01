@@ -7,6 +7,7 @@ import {
 import { promisify } from "node:util";
 import { assert, textValue, audit, json, admin } from "./db.js";
 import { rebuild } from "./matches.js";
+import { playerNameFor } from "./profile.js";
 const scrypt = promisify(scryptCallback);
 export const token = () => randomBytes(32).toString("base64url");
 export const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -53,6 +54,7 @@ export function publicUser(db, u) {
     site_admin: !!u.site_admin,
     approved: !!u.approved,
     name: p.name,
+    display_name: playerNameFor(u, p.name),
     profile: json(p.profile),
     photo: p.photo,
     preferences: json(u.preferences),

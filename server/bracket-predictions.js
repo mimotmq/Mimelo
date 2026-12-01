@@ -1,4 +1,5 @@
 import { assert, json } from "./db.js";
+import { playerNameFor } from "./profile.js";
 import {
   isBracketFixture,
   predictionRows,
@@ -68,7 +69,7 @@ export function bracketPredictions(db, competition, user) {
       .map((row) => {
         const picks = json(row.picks);
         return {
-          name: row.name,
+          name: playerNameFor(user, row.name),
           mine: row.account_id === user?.id,
           points: scored.filter(
             (fixture) => picks[fixture.id] === fixture.winner,

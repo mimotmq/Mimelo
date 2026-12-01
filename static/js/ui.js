@@ -82,6 +82,8 @@
   const text = (s, v) => {
     $$(s).forEach((el) => (el.textContent = v ?? "—"));
   };
+  const fitPlayerName = (name, shortName) =>
+    `<span data-fit-player-name${shortName ? ` data-short-player-name="${esc(shortName)}"` : ""}>${esc(name)}</span>`;
   const empty = (message = "No records yet.") =>
     `<div class="panel-body muted">${esc(message)}</div>`;
   const date = (t) =>
@@ -304,9 +306,9 @@
       search.setAttribute("aria-expanded", "true");
       list.innerHTML = '<div class="picker-message">Searching…</div>';
       try {
-        const result = await APP.api(
-          endpoint + "?limit=50&q=" + encodeURIComponent(query),
-        );
+        const params = new URLSearchParams({ limit: 50, q: query });
+        if (options.exclude) params.set("exclude", options.exclude);
+        const result = await APP.api(endpoint + "?" + params);
         if (request !== version || !root.isConnected) return;
         rows = result.rows;
         rows.forEach((p) => cache.set(p.id, p));
@@ -689,11 +691,11 @@
         .join(" + ");
     const sideWithPhotos = (n, photos = true) => m.participants
       .filter((p) => p.side === n)
-      .map((p) => `<span class="match-score-person">${photos ? `<span aria-hidden="true">${avatar(p.name, "avatar-xs", p.photo)}</span>` : ""}<span>${esc(p.name)}</span></span>`)
+      .map((p) => `<span class="match-score-person">${photos ? `<span aria-hidden="true">${avatar(p.name, "avatar-xs", p.photo)}</span>` : ""}${fitPlayerName(p.name)}</span>`)
       .join('<span class="score-pair-separator"> + </span>');
     const s = m.score;
     if (m.forfeit && !s.games)
-      return `<div class="match-summary"><span>${showScorePhotos ? sideWithPhotos(0) : side(0)}</span><b>Forfeit</b><span>${showScorePhotos ? sideWithPhotos(1) : side(1)}</span></div>`;
+      return `<div class="match-summary"><span>${sideWithPhotos(0, showScorePhotos)}</span><b>Forfeit</b><span>${sideWithPhotos(1, showScorePhotos)}</span></div>`;
     if (s.games) {
       const cols = s.games.length,
         totalLabel = kind === "tennis" ? "Sets" : "Games",
@@ -716,7 +718,7 @@
           .filter((player) => player.side === side)
           .map(
             (player) =>
-              `<span class="score-player-identity">${showScorePhotos ? `<span aria-hidden="true">${avatar(player.name, "avatar-xs", player.photo)}</span>` : ""}<span>${esc(player.name)}</span>${racquet ? UI.nationalityFlags?.(player) || "" : ""}</span>`,
+              `<span class="score-player-identity">${showScorePhotos ? `<span aria-hidden="true">${avatar(player.name, "avatar-xs", player.photo)}</span>` : ""}${fitPlayerName(player.name)}${racquet ? UI.nationalityFlags?.(player) || "" : ""}</span>`,
           )
           .join('<span class="score-pair-separator"> + </span>');
       const rows = [0, 1]
@@ -725,7 +727,7 @@
             `<div class="tennis-score-row ${m.winner === n ? "match-winner" : ""}"><span class="tennis-score-player"><span title="${side(n)}">${identities(n)}</span></span>${s.games.map((g, i) => `<span class="tennis-score-cell ${g.winner === n ? "set-winner" : ""}">${kind === "smash" ? smashStockScore(m, g, i, n) : (n === 0 ? g.a : g.b) + (g.tb ? "<sup>" + g.tb[n] + "</sup>" : "")}</span>`).join("")}<span class="tennis-score-total">${n === 0 ? m.a_score : m.b_score}</span></div>`,
         )
         .join("");
-      return `<div class="${kind === "smash" ? "smash-scoreboard" : "tennis-scoreboard"} ${kind === "tt" ? "tt-scoreboard" : ""}" data-score-games="${cols}" style="--tennis-set-count:${cols};--tennis-score-columns:minmax(112px,1.8fr) repeat(${cols},minmax(24px,.4fr)) 30px" aria-label="${esc(kind)} scorecard"><div class="tennis-score-row tennis-score-head"><span>${playerLabel}</span>${gameHeadings}<span class="tennis-score-total-head">${totalLabel}</span></div>${rows}${stageReadout}</div>`;
+      return `<div class="${kind === "smash" ? "smash-scoreboard" : "tennis-scoreboard"} ${kind === "tt" ? "tt-scoreboard" : ""}" data-score-games="${cols}" data-score-format="${esc(m.format)}" style="--tennis-set-count:${cols};--tennis-score-columns:minmax(112px,1.8fr) repeat(${cols},minmax(24px,.4fr)) 30px" aria-label="${esc(kind)} scorecard"><div class="tennis-score-row tennis-score-head"><span>${playerLabel}</span>${gameHeadings}<span class="tennis-score-total-head">${totalLabel}</span></div>${rows}${stageReadout}</div>`;
     }
     const team = (n) => clubMark(m.teams?.[n]);
     const detail = [
@@ -742,7 +744,7 @@
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
     if (options.overview)
       return `<div class="match-summary fc-scoreline fc-overview-line${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${sideWithPhotos(0)}</span><span class="fc-overview-team">${esc(m.teams?.[0]?.name || "—")}</span>${team(0)}${score}${team(1)}<span class="fc-overview-team">${esc(m.teams?.[1]?.name || "—")}</span><span class="fc-player">${sideWithPhotos(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
-    const player = options.mini ? (n) => sideWithPhotos(n, false) : side;
+    const player = (n) => sideWithPhotos(n, false);
     return `<div class="match-summary fc-scoreline${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
   }
   function redCards(count) {
@@ -1044,6 +1046,7 @@
     tabs,
     picker,
     score,
+    fitPlayerName,
     redCards,
     resultCard,
     status,
@@ -1227,9 +1230,10 @@
         ? "account.html"
         : "login.html?next=" +
           encodeURIComponent(location.pathname + location.search);
+      const displayName = APP.me?.display_name ?? APP.me?.name;
       a.innerHTML = APP.me
-        ? avatar(APP.me.name, "avatar-sm", APP.me.photo) +
-          `<span>${esc(APP.me.name)}</span>`
+        ? avatar(displayName, "avatar-sm", APP.me.photo) +
+          `<span>${esc(displayName)}</span>`
         : "Log in";
     });
     $$("a.header-login").forEach((a) => {

@@ -64,9 +64,11 @@
   </section>
 
   <div class="filter-row" style="margin-top:22px;">
-    <div class="segmented" role="tablist" aria-label="Player views">
+    <div class="segmented player-tabs" role="tablist" aria-label="Player views">
       <button type="button" role="tab" id="pt-overview" aria-controls="pp-overview" aria-selected="true">Overview</button>
       <button type="button" role="tab" id="pt-matches" aria-controls="pp-matches" aria-selected="false" tabindex="-1">Matches</button>
+      <button type="button" role="tab" id="pt-head-to-head" aria-controls="pp-head-to-head" aria-selected="false" tabindex="-1">Head-to-head</button>
+      <button type="button" role="tab" id="pt-placements" aria-controls="pp-placements" aria-selected="false" tabindex="-1">Placements</button>
     </div>
     <a class="btn btn-primary" href="game.html?view=record" id="record-link" style="margin-left:auto;"><span data-icon="plus" data-size="18"></span> Record a result</a>
   </div>
@@ -78,46 +80,56 @@
         <div class="spark-wrap" id="spark-wrap"></div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><div><h2>Recent matches</h2><p class="sub">Approved results only</p></div><a class="panel-link" href="game.html?view=matches">All matches</a></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Opponent</th><th>Teams</th><th class="c">Score</th><th>Competition</th><th class="c">Elo</th></tr></thead>
-            <tbody id="recent-body"></tbody>
-          </table>
-        </div>
-      </div>
     </div>
 
     <aside class="section-stack">
       <div class="panel">
-        <div class="panel-head"><h2>Record snapshot</h2><span class="sample-tag">Sample</span></div>
+        <div class="panel-head"><h2>Record snapshot</h2></div>
         <div class="panel-body" id="snapshot-body"></div>
       </div>
       <div class="panel">
         <div class="panel-head"><div><h2 id="player-usage-title">Most played clubs</h2><p class="sub" id="player-usage-sub"></p></div></div>
         <div class="panel-body" id="player-teams"></div>
       </div>
-      <div class="notice-card">
-        <h3>Profile pictures</h3>
-        <p>Initials are the fallback. In the real app, each player can upload a photo from their account page; the avatar appears everywhere in the record book.</p>
-      </div>
     </aside>
+    <div class="panel player-recent-panel">
+      <div class="panel-head"><div><h2>Recent matches</h2><p class="sub">Accepted results</p></div><a class="panel-link" href="#matches">All matches</a></div>
+      <div class="table-wrap">
+        <table class="profile-match-table">
+          <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead>
+          <tbody id="recent-body"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div class="panel" id="pp-matches" role="tabpanel" aria-labelledby="pt-matches" hidden>
     <div class="panel-head"><div><h2>All matches</h2><p class="sub">Every approved and pending result for this player</p></div><span class="chip" id="match-count">0 matches</span></div>
     <div class="table-wrap">
-      <table>
-        <thead><tr><th>Date</th><th>Opponent</th><th>Teams</th><th class="c">Score</th><th>Competition</th><th class="c">Result</th><th class="c">Elo</th></tr></thead>
+      <table class="profile-match-table">
+        <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead>
         <tbody id="all-matches-body"></tbody>
       </table>
     </div>
   </div>
+  <section class="panel" id="pp-head-to-head" role="tabpanel" aria-labelledby="pt-head-to-head" hidden>
+    <div class="panel-head"><h2>Head-to-head</h2></div>
+    <div class="panel-body">
+      <div class="field player-opponent-field">
+        <label for="head-to-head-opponent">Compare against</label>
+        <select id="head-to-head-opponent"></select>
+      </div>
+      <div id="head-to-head-results"></div>
+    </div>
+  </section>
+  <section class="panel" id="pp-placements" role="tabpanel" aria-labelledby="pt-placements" hidden>
+    <div class="panel-head"><h2>Competition placements</h2></div>
+    <div id="player-placements"></div>
+  </section>
 </main>
 
 <script src="js/data.js?v=players-uva-ready"></script>
-<script src="js/ui.js?v=players-uva-ready"></script>
-<script src="js/player.js?v=players-uva-ready"></script>
+<script src="js/ui.js?v=player-records"></script>
+<script src="js/player.js?v=player-records"></script>
 </body>
 </html>

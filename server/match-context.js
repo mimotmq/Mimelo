@@ -1,5 +1,6 @@
 import { json } from "./db.js";
-import { getCompetition, standings } from "./competitions.js";
+import { getCompetition, standings, standingsNamesFor } from "./competitions.js";
+import { playerNameFor } from "./profile.js";
 import { ESTABLISHED_MATCHES } from "./ratings.js";
 
 const earlier =
@@ -47,7 +48,7 @@ function ratingBefore(db, match, playerId) {
     provisional: count < ESTABLISHED_MATCHES,
   };
 }
-function form(db, match, ids) {
+function form(db, match, ids, viewer) {
   const query = previousMatches(db, match, [ids]);
   return db
     .prepare(
@@ -65,14 +66,14 @@ function form(db, match, ids) {
         submitted: m.submitted,
         played_at: m.played_at,
         result: m.winner == null ? "D" : m.winner === m.player_side ? "W" : "L",
-        opponent: opponents.map((p) => p.name).join(" + "),
+        opponent: opponents.map((p) => playerNameFor(viewer, p.name)).join(" + "),
         score:
           m.player_side === 0 ? [m.a_score, m.b_score] : [m.b_score, m.a_score],
       };
     })
     .reverse();
 }
-function odds(db, match, sides, overalls, kind) {
+export function matchOdds(db, game, sides, kind, { match, overalls } = {}) {
   const strength =
     kind === "fc" && overalls ? (overalls[0] - overalls[1]) * 20 : 0;
   const difference = sides[0].elo - sides[1].elo + strength;
@@ -93,9 +94,9 @@ function odds(db, match, sides, overalls, kind) {
   }
   const history = db
     .prepare(
-      `SELECT COUNT(*) total,COALESCE(SUM(m.outcome=0.5),0) draws FROM matches m WHERE m.game=? AND m.status='accepted' AND m.forfeit=0 AND ${earlier}`,
+      `SELECT COUNT(*) total,COALESCE(SUM(m.outcome=0.5),0) draws FROM matches m WHERE m.game=? AND m.status='accepted' AND m.forfeit=0${match ? " AND " + earlier : ""}`,
     )
-    .get(match.game, ...cutoff(match));
+    .get(game, ...(match ? cutoff(match) : []));
   // Ten equivalent prior matches anchor a new book at the chosen 20% draw rate.
   const drawRate = (history.draws + 2) / (history.total + 10);
   const tieWeight = (2 * drawRate) / (1 - drawRate);
@@ -116,7 +117,7 @@ function odds(db, match, sides, overalls, kind) {
     team_strength_applied: !!overalls,
   };
 }
-export function matchContext(db, match, participants) {
+export function matchContext(db, match, participants, viewer) {
   const ids = [0, 1].map((side) =>
     participants.filter((p) => p.side === side).map((p) => p.id),
   );
@@ -131,7 +132,7 @@ export function matchContext(db, match, participants) {
       elo: ratings.reduce((sum, r) => sum + r.elo, 0) / ratings.length,
       provisional: ratings.some((r) => r.provisional),
       ratings,
-      form: form(db, match, players),
+      form: form(db, match, players, viewer),
     };
   });
   const query = previousMatches(db, match, ids);
@@ -174,7 +175,7 @@ export function matchContext(db, match, participants) {
       tableColumns: c.settings.tableColumns,
       standings: pools.map((pool) => ({
         pool,
-        rows: standings(db, c, pool, null, match),
+        rows: standingsNamesFor(viewer, standings(db, c, pool, null, match)),
       })),
     };
   }
@@ -185,7 +186,7 @@ export function matchContext(db, match, participants) {
     sides,
     h2h,
     competition,
-    odds: odds(db, match, sides, overalls, kind),
+    odds: matchOdds(db, match.game, sides, kind, { match, overalls }),
     kind,
   };
 }

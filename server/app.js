@@ -11,18 +11,22 @@ import {
   nationalityValue,
   nationalitiesValue,
   profileNationalities,
+  playerFor,
+  playerNameFor,
+  shortPlayerName,
 } from "./profile.js";
 import sharp from "sharp";
 import { parse } from "csv-parse/sync";
 import ExcelJS from "exceljs";
-import { ratedRating, ratingProgress } from "./ratings.js";
+import { ESTABLISHED_MATCHES, ratedRating, ratingProgress } from "./ratings.js";
 import { registerCatalogImages, catalogImage } from "./catalog-images.js";
 import { registerBadgeImport } from "./badge-import.js";
 import { deleteCompetition } from "./competition-deletion.js";
 import { replacePlayer, fixturePlayers } from "./competitions.js";
 import { competitionForecast } from "./competition-forecast.js";
 import { bracketPredictions, saveBracketPrediction, lockBracketPredictions } from "./bracket-predictions.js";
-import { matchContext } from "./match-context.js";
+import { matchContext, matchOdds } from "./match-context.js";
+import { playerPlacements } from "./player-placements.js";
 import { doublesPartners, footballPlayerStats, smashPlayerStats } from "./player-stats.js";
 import {
   openDb,
@@ -62,6 +66,7 @@ import {
   progress,
   standings,
   serializeCompetition,
+  competitionNamesFor,
   qualificationCount,
 } from "./competitions.js";
 import {
@@ -113,6 +118,7 @@ export async function createApp(options = {}) {
     },
     trustProxy: process.env.TRUST_PROXY === "1",
   });
+  db.function("public_player_name", { deterministic: true }, shortPlayerName);
   app.db = db;
   await app.register(cookie);
   await app.register(multipart, {
@@ -550,16 +556,19 @@ export async function createApp(options = {}) {
       )
       .all(id);
   }
-  function playerRows(q = {}) {
+  function playerRows(q, viewer) {
     const { limit, offset } = page(q),
       search = `%${String(q.q || "").slice(0, 80)}%`;
     const gameFilter = q.game ? game(q.game).slug : null;
+    const exclude = q.exclude === undefined ? null : integer(q.exclude, 1);
+    const name = viewer?.approved ? "p.name" : "public_player_name(p.name)";
     const where =
-      "WHERE json_extract(p.profile,'$.merged_into') IS NULL AND (p.name LIKE ? OR a.handle LIKE ?)";
+      `WHERE json_extract(p.profile,'$.merged_into') IS NULL AND (${name} LIKE ? OR a.handle LIKE ?)` +
+      (exclude ? " AND p.id<>?" : "");
     const activity = gameFilter
       ? " AND EXISTS(SELECT 1 FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=p.id AND m.game=? AND m.status<>'voided')"
       : "";
-    const filters = [search, search, ...(gameFilter ? [gameFilter] : [])];
+    const filters = [search, search, ...(exclude ? [exclude] : []), ...(gameFilter ? [gameFilter] : [])];
     const total = db
       .prepare(
         `SELECT COUNT(*) n FROM players p LEFT JOIN accounts a ON a.player_id=p.id ${where}${activity}`,
@@ -575,7 +584,7 @@ export async function createApp(options = {}) {
         )
         .all(...filters, limit, offset)
         .map((p) => ({
-          ...p,
+          ...playerFor(viewer, p),
           profile: json(p.profile),
           records: playerRecords(p.id),
           ratings: db
@@ -585,7 +594,7 @@ export async function createApp(options = {}) {
         })),
     };
   }
-  app.get("/api/players", async (req) => playerRows(req.query));
+  app.get("/api/players", async (req) => playerRows(req.query, req.user));
   app.get("/api/players/:id/last-team", async (req) => {
     const id = integer(req.params.id, 1),
       g = game(req.query.game || "eafc27");
@@ -637,10 +646,53 @@ export async function createApp(options = {}) {
       teams: [],
       ...details,
       ...(["tennis", "pickleball"].includes(g.kind) && format === "doubles"
-        ? { partners: doublesPartners(db, id, g.slug) }
+        ? { partners: doublesPartners(db, id, g.slug).map((p) => playerFor(req.user, p)) }
         : {}),
       ...ratingProgress(db, g.slug, format, id),
     };
+  });
+  app.get("/api/players/:id/placements", async (req) => {
+    const id = integer(req.params.id, 1);
+    return playerPlacements(db, id);
+  });
+  app.get("/api/players/:id/head-to-head", async (req) => {
+    const id = integer(req.params.id, 1);
+    const opponent = integer(req.query.opponent, 1);
+    const g = game(req.query.game);
+    const format = req.query.format || "singles";
+    const { limit, offset } = page(req.query);
+    assert(id !== opponent, "Choose a different player.");
+    assert(["singles", "doubles"].includes(format), "Invalid rating format.");
+    const sides = [id, opponent].map((playerId) => {
+      const player = db.prepare("SELECT id,name,photo,profile FROM players WHERE id=?").get(playerId);
+      assert(player && !json(player.profile).merged_into, "Player not found.", 404);
+      const rating = db.prepare("SELECT elo FROM ratings WHERE game=? AND format=? AND player_id=?")
+        .get(g.slug, format, playerId);
+      const { profile, ...identity } = player;
+      return {
+        ...playerFor(req.user, identity),
+        elo: rating?.elo ?? 1000,
+        ...ratingProgress(db, g.slug, format, playerId),
+      };
+    });
+    const meetings = `FROM match_players own
+      JOIN match_players opposing ON opposing.match_id=own.match_id AND opposing.side<>own.side
+      JOIN matches m ON m.id=own.match_id
+      WHERE own.player_id=? AND opposing.player_id=? AND m.game=? AND m.format=?
+        AND m.status='accepted' AND m.forfeit=0`;
+    const params = [id, opponent, g.slug, format];
+    const stats = db.prepare(`SELECT COUNT(*) total,
+      COALESCE(SUM(m.winner=own.side),0) wins,
+      COALESCE(SUM(m.winner IS NULL),0) draws,
+      COALESCE(SUM(m.winner=opposing.side),0) losses,
+      COALESCE(SUM(CASE own.side WHEN 0 THEN m.a_score ELSE m.b_score END),0) score_for,
+      COALESCE(SUM(CASE own.side WHEN 0 THEN m.b_score ELSE m.a_score END),0) score_against
+      ${meetings}`).get(...params);
+    const rows = db.prepare(`SELECT m.* ${meetings}
+      ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset)
+      .map((m) => serializeMatch(db, m, req.user));
+    return { ...stats, sides, odds: matchOdds(db, g.slug, sides, g.kind), rows, limit, offset };
   });
   app.get("/api/players/:id", async (req) => {
     const id = integer(req.params.id, 1),
@@ -653,7 +705,7 @@ export async function createApp(options = {}) {
     const merged = json(p.profile).merged_into;
     if (merged) return { merged_into: merged };
     return {
-      ...p,
+      ...playerFor(req.user, p),
       profile: json(p.profile),
       records: playerRecords(id),
       ratings: db
@@ -980,7 +1032,7 @@ export async function createApp(options = {}) {
   app.get("/api/competitions/:id", async (req) => {
     const c = getCompetition(db, req.params.id);
     return {
-      ...serializeCompetition(db, c),
+      ...competitionNamesFor(req.user, serializeCompetition(db, c)),
       canManage: organizer(db, req.user, c),
       canAdmin: admin(db, req.user, c.game),
     };
@@ -1149,7 +1201,7 @@ export async function createApp(options = {}) {
         );
       }
       audit(db, u, "competition.edit", c.id);
-      return serializeCompetition(db, getCompetition(db, c.id));
+      return competitionNamesFor(u, serializeCompetition(db, getCompetition(db, c.id)));
     });
   });
   app.patch("/api/competitions/:id/conferences", async (req) =>
@@ -1557,7 +1609,7 @@ export async function createApp(options = {}) {
     return tx(() => {
       const c = getCompetition(db, req.params.id);
       draw(db, c, u);
-      return serializeCompetition(db, getCompetition(db, c.id));
+      return competitionNamesFor(u, serializeCompetition(db, getCompetition(db, c.id)));
     });
   });
   app.delete("/api/competitions/:id", async (req) => {
@@ -1824,6 +1876,13 @@ export async function createApp(options = {}) {
     const { limit, offset } = page(req.query),
       conditions = ["m.game=?", "m.status<>'voided'"],
       values = [g];
+    if (req.query.from !== undefined || req.query.until !== undefined) {
+      const from = integer(req.query.from, 0, 8640000000000000);
+      const until = integer(req.query.until, 0, 8640000000000000);
+      assert(from < until, "Choose a valid date range.");
+      conditions.push("COALESCE(m.played_at,m.submitted)>=?", "COALESCE(m.played_at,m.submitted)<?");
+      values.push(from, until);
+    }
     if (req.query.player) {
       conditions.push(
         "EXISTS(SELECT 1 FROM match_players WHERE match_id=m.id AND player_id=?)",
@@ -1844,8 +1903,9 @@ export async function createApp(options = {}) {
       );
     }
     if (req.query.q) {
+      const name = req.user?.approved ? "p.name" : "public_player_name(p.name)";
       conditions.push(
-        "EXISTS(SELECT 1 FROM match_players mp JOIN players p ON p.id=mp.player_id WHERE mp.match_id=m.id AND p.name LIKE ?)",
+        `EXISTS(SELECT 1 FROM match_players mp JOIN players p ON p.id=mp.player_id WHERE mp.match_id=m.id AND ${name} LIKE ?)`,
       );
       values.push(`%${String(req.query.q).slice(0, 100)}%`);
     }
@@ -1867,7 +1927,7 @@ export async function createApp(options = {}) {
   app.get("/api/matches/:id", async (req) => {
     const match = getMatch(db, req.params.id);
     const result = serializeMatch(db, match, req.user);
-    return { ...result, context: matchContext(db, match, result.participants) };
+    return { ...result, context: matchContext(db, match, result.participants, req.user) };
   });
   app.post("/api/games/:game/preview", async (req) =>
     preview(db, req.params.game, req.body, signed(req)),
@@ -1943,18 +2003,33 @@ export async function createApp(options = {}) {
     game(g);
     const f = req.query.format || "singles",
       { limit, offset } = page(req.query);
-    const total = db
-      .prepare("SELECT COUNT(*) n FROM ratings WHERE game=? AND format=?")
-      .get(g, f).n;
+    const where = [];
+    if (req.query.groups !== undefined) {
+      const selected = (req.query.groups || "").split(",").filter(Boolean);
+      assert(selected.every((group) => ["UVA", "DC", "Other"].includes(group)), "Invalid rankings group.");
+      const has = (marker) => `EXISTS(SELECT 1 FROM json_each(ranked.profile,'$.markers') WHERE value='${marker}')`;
+      const uva = has("UVA"), dc = has("DC");
+      const groups = { UVA: uva, DC: dc, Other: `(NOT ${uva} AND NOT ${dc})` };
+      where.push("(" + (selected.map((group) => groups[group]).join(" OR ") || "0") + ")");
+    }
+    if (req.query.provisional === "0")
+      where.push(`(SELECT COUNT(*) FROM ledger l JOIN matches m ON m.id=l.match_id
+        WHERE l.player_id=ranked.player_id AND m.game=ranked.game AND m.format=ranked.format)>=${ESTABLISHED_MATCHES}`);
+    const population = `WITH ranked AS (
+      SELECT r.*,p.name,p.photo,p.profile,a.handle,ROW_NUMBER() OVER (ORDER BY r.elo DESC,r.player_id) rank
+      FROM ratings r JOIN players p ON p.id=r.player_id LEFT JOIN accounts a ON a.player_id=p.id
+      WHERE r.game=? AND r.format=?
+    )`;
+    const filters = where.length ? " WHERE " + where.join(" AND ") : "";
+    const total = db.prepare(`${population} SELECT COUNT(*) n FROM ranked${filters}`).get(g, f).n;
     const rows = db
       .prepare(
-        "SELECT r.*,p.name,p.photo,p.profile,a.handle FROM ratings r JOIN players p ON p.id=r.player_id LEFT JOIN accounts a ON a.player_id=p.id WHERE game=? AND format=? ORDER BY elo DESC,player_id LIMIT ? OFFSET ?",
+        `${population} SELECT * FROM ranked${filters} ORDER BY rank LIMIT ? OFFSET ?`,
       )
       .all(g, f, limit, offset)
-      .map((r, i) => ({
-        ...ratedRating(db, r),
+      .map((r) => ({
+        ...ratedRating(db, playerFor(req.user, r)),
         profile: json(r.profile),
-        rank: offset + i + 1,
         ...db
           .prepare(
             "SELECT SUM(CASE WHEN m.winner=mp.side THEN 1 ELSE 0 END) w,SUM(CASE WHEN m.winner IS NULL THEN 1 ELSE 0 END) d,SUM(CASE WHEN m.winner IS NOT NULL AND m.winner<>mp.side THEN 1 ELSE 0 END) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.game=? AND m.format=? AND m.status='accepted'",
@@ -1982,7 +2057,7 @@ export async function createApp(options = {}) {
           "SELECT r.*,p.name FROM ratings r JOIN players p ON p.id=r.player_id WHERE r.game=? AND r.format='singles' ORDER BY r.elo DESC LIMIT 1",
         )
         .get(g) || null;
-    return { ...stats, players, leader: ratedRating(db, leader) };
+    return { ...stats, players, leader: leader && ratedRating(db, playerFor(req.user, leader)) };
   });
   app.get("/api/notifications", async (req) => {
     const u = signed(req),
@@ -2020,7 +2095,7 @@ export async function createApp(options = {}) {
       "Admin access required.",
       403,
     );
-    const result = playerRows(req.query);
+    const result = playerRows(req.query, u);
     const account = db.prepare(
       "SELECT site_admin,approved FROM accounts WHERE id=?",
     );
@@ -2058,6 +2133,22 @@ export async function createApp(options = {}) {
     );
     return { id, user };
   }
+  app.patch("/api/admin/players/:id/markers", async (req) => {
+    const { id, user } = administeredPlayer(req);
+    const { markers } = req.body || {};
+    assert(
+      Array.isArray(markers) && markers.length <= 2 &&
+        markers.every((marker) => ["UVA", "DC"].includes(marker)),
+      "Choose UVA or DC markers.",
+    );
+    return tx(() => {
+      const updated = [...new Set(markers)];
+      db.prepare("UPDATE players SET profile=json_set(profile,'$.markers',json(?)) WHERE id=?")
+        .run(JSON.stringify(updated), id);
+      audit(db, user, "player.markers", id, { markers: updated });
+      return { markers: updated };
+    });
+  });
   app.patch("/api/admin/players/:id/profile", async (req) => {
     const user = site(req);
     const id = integer(req.params.id, 1);
@@ -2163,13 +2254,13 @@ export async function createApp(options = {}) {
     });
   });
   app.get("/api/admin/requests", async (req) => {
-    site(req);
+    const u = site(req);
     return db
       .prepare(
         "SELECT r.*,p.name,a.handle FROM requests r JOIN accounts a ON a.id=r.account_id JOIN players p ON p.id=a.player_id WHERE r.state='pending' ORDER BY r.id LIMIT 100",
       )
       .all()
-      .map((r) => ({ ...r, payload: json(r.payload) }));
+      .map((r) => ({ ...playerFor(u, r), payload: json(r.payload) }));
   });
   app.post("/api/admin/requests/:id", async (req) => {
     const u = site(req);
@@ -2209,7 +2300,7 @@ export async function createApp(options = {}) {
       .all(limit, offset);
   });
   app.get("/api/admin/export", async (req) => {
-    site(req);
+    const u = site(req);
     return {
       exported: new Date().toISOString(),
       games: db.prepare("SELECT * FROM games").all(),
@@ -2220,7 +2311,7 @@ export async function createApp(options = {}) {
       entrants: db.prepare("SELECT * FROM entrants").all(),
       entrant_players: db.prepare("SELECT * FROM entrant_players").all(),
       qualifications: db.prepare("SELECT * FROM qualifications").all(),
-      players: db.prepare("SELECT * FROM players").all(),
+      players: db.prepare("SELECT * FROM players").all().map((p) => playerFor(u, p)),
       competitions: db.prepare("SELECT * FROM competitions").all(),
       fixtures: db.prepare("SELECT * FROM fixtures").all(),
       matches: db.prepare("SELECT * FROM matches").all(),

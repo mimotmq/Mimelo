@@ -1,3 +1,5 @@
+import { shortPlayerName } from "./player-names.js";
+
 function measureName(name) {
   const text = name.querySelector(".fixture-name-text");
   if (!text) return;
@@ -45,13 +47,49 @@ export function watchPageNames(root) {
     ".recent-competition strong", ".player-cell .name",
     ".board-player .nm", ".team-option-copy b", ".team-picker-btn b",
     ".player-option-copy b", ".smash-pick-copy b",
-    ".score-player-identity > span:first-child:not(.match-result-trigger *)",
+    "[data-fit-player-name]",
     ".game-switcher [data-game-label]", ".elo-projection-row > span",
   ].join(",");
+  const fitted = new WeakMap();
+  function measure(label) {
+    const fit = fitted.get(label);
+    if (!fit) return measureName(label);
+    const width = label.getBoundingClientRect().width;
+    if (!width) return;
+    const visible = fit.probe.getBoundingClientRect().width > width + 0.5
+      ? fit.short : fit.full;
+    if (fit.text.textContent !== visible) fit.text.textContent = visible;
+  }
   const sizes = new ResizeObserver((entries) => {
-    for (const { target } of entries) measureName(target);
+    for (const { target } of entries) {
+      const label = target.classList.contains("fit-player-name-probe")
+        ? target.parentElement
+        : target;
+      if (label) measure(label);
+    }
   });
   function attach(label) {
+    if (label.hasAttribute("data-fit-player-name")) {
+      if (label.closest("table") || fitted.has(label) || !label.textContent) return;
+      const existing = label.querySelector(":scope > .fit-player-name-probe");
+      const full = existing?.dataset.name ?? label.textContent;
+      const short = label.dataset.shortPlayerName || shortPlayerName(full);
+      const text = existing ? label.firstElementChild : document.createElement("span");
+      const probe = existing || document.createElement("span");
+      if (!existing) {
+        probe.className = "fit-player-name-probe";
+        probe.dataset.name = full;
+        probe.setAttribute("aria-hidden", "true");
+        text.textContent = full;
+        label.classList.add("fit-player-name");
+        label.title = full;
+        label.replaceChildren(text, probe);
+      }
+      fitted.set(label, { full, short, text, probe });
+      sizes.observe(label);
+      sizes.observe(probe);
+      return;
+    }
     if (label.classList.contains("fixture-name-text") || !label.textContent || label.children.length) return;
     const inner = document.createElement("span");
     inner.className = "fixture-name-text";
@@ -72,8 +110,16 @@ export function watchPageNames(root) {
       }
       for (const node of record.removedNodes) {
         if (node.nodeType !== 1 || node.isConnected) continue;
-        sizes.unobserve(node);
-        node.querySelectorAll(".fixture-name-frame").forEach(label => sizes.unobserve(label));
+        const stop = (label) => {
+          sizes.unobserve(label);
+          const fit = fitted.get(label);
+          if (fit) {
+            sizes.unobserve(fit.probe);
+            fitted.delete(label);
+          }
+        };
+        stop(node);
+        node.querySelectorAll(".fixture-name-frame,.fit-player-name").forEach(stop);
       }
     }
   });

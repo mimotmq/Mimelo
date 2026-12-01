@@ -215,6 +215,9 @@ test("template screens and live workflows at desktop and mobile widths", async (
   );
   assert.equal(await page.locator("#match-count").innerText(), "1 match");
   await visit("/game.html?game=tennis&view=rankings");
+  assert.equal(await page.locator("#elo-body .num").count(), 0);
+  await page.locator('#ranking-filters input[value="Provisional"]').check();
+  await page.locator("#elo-body .num").first().waitFor();
   assert.match(await page.locator("#elo-body .num").first().innerText(), /\?$/);
   assert.equal(
     await page.evaluate(() =>
@@ -491,13 +494,13 @@ test("public browsing, optional-email signup and all sport recording forms", asy
     1,
   );
   assert.deepEqual(await scoreline.locator(":scope > *").allTextContents(), [
-    "BPBrowser Player 0",
+    "BPBrowser 0",
     "Alpha Club",
     "ALPAlpha Club",
     "6 - 1",
     "BETBeta Club",
     "Beta Club",
-    "BPBrowser Player 1",
+    "BPBrowser 1",
   ]);
   const scoreBox = await scoreline.locator(".score").boundingBox();
   const lineBox = await scoreline.boundingBox();
@@ -613,7 +616,7 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
     b_score: 1,
     score: { a: 6, b: 1 },
     participants: [
-      { id: 1, side: 0, name: "Bashar Fakhreddin" },
+      { id: 1, side: 0, name: "Bashar Ibrahimi" },
       { id: 2, side: 1, name: "Mimo" },
     ],
     teams: [
@@ -659,22 +662,35 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
         "A name must not turn a match into a tall column of letters",
       );
     }
-    const checkName = async (scope) => {
+    const checkName = async (scope, expected) => {
       const name = scope.locator(".fc-player .match-score-person > span:last-child").first();
-      assert.equal(await name.innerText(), "Bashar Fakhreddin");
+      assert.equal(await name.innerText(), expected);
       assert(
         await name.evaluate(
           (el) =>
             el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 3,
         ),
-        `Full names should fit in at most three lines at ${width}px`,
+        `Names should fit in at most three lines at ${width}px`,
       );
     };
-    await checkName(row);
+    await checkName(row, "Bashar Ibrahimi");
     if (width === 768) continue;
     await row.locator("[data-match]").click();
     const dialog = page.locator("dialog[open]");
-    await checkName(dialog);
+    const fitted = dialog.locator('.fc-player [data-fit-player-name][title="Bashar Ibrahimi"]');
+    await fitted.waitFor();
+    if (width === 320) await checkName(dialog, "Bashar I");
+    if (width === 1440) await checkName(dialog, "Bashar Ibrahimi");
+    if (width === 320) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() =>
+        document.querySelector('dialog[open] .fc-player [title="Bashar Ibrahimi"]').textContent === "Bashar Ibrahimi",
+      );
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForFunction(() =>
+        document.querySelector('dialog[open] .fc-player [title="Bashar Ibrahimi"]').textContent === "Bashar I",
+      );
+    }
     assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     await page.screenshot({
       path: `artifacts/long-name-match-${width}.png`,

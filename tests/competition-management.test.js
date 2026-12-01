@@ -361,6 +361,13 @@ test("a league seat keeps its record across a midseason replacement", async (t) 
   assert.equal(row.players[0].id, incoming);
   assert.equal(row.seatHistory[0].outgoing, "Bannon");
   assert.equal(row.seatHistory[0].incoming, "Ali");
+  const placements = async (player) =>
+    (await app.inject({ url: `/api/players/${player}/placements` })).json();
+  const [former] = await placements(outgoing);
+  const [currentPlacement] = await placements(incoming);
+  assert.deepEqual(former.table, currentPlacement.table);
+  assert.equal(former.former, true);
+  assert.equal(currentPlacement.former, false);
   const historical = standings(db, c, "", null, {
     id: 1,
     submitted: row.seatHistory[0].time - 1,

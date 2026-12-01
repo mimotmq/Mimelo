@@ -94,6 +94,81 @@ test("player summaries contain actual activity and remove voided-only game recor
   assert.deepEqual((await call(null, "GET", path)).records, []);
 });
 
+test("ranking markers are admin-managed and compose with provisional visibility", async (t) => {
+  const { app, users, call, match } = await setup(t);
+  const [, a, b] = users.map((user) => user.player_id);
+  const path = (player) => `/api/admin/players/${player}/markers`;
+  await call(1, "PATCH", path(a), { markers: ["UVA"] }, 403);
+  await call(0, "PATCH", path(a), { markers: ["Other"] }, 400);
+  app.db.prepare("INSERT INTO game_admins(account_id,game) VALUES(?,'tennis')").run(users[3].id);
+  await call(3, "PATCH", path(a), { markers: ["UVA", "DC"] });
+  await call(1, "PATCH", "/api/me", { profile: { bio: "Player bio", markers: [] } });
+  const m = await call(1, "POST", "/api/games/tennis/matches", match());
+  await call(0, "POST", `/api/matches/${m.id}/accept`, { revision: 1 });
+  await call(0, "POST", `/api/matches/${m.id}/elo`, { revision: 1 });
+  const ranks = async (groups, provisional = 1) => (await call(null, "GET",
+    `/api/games/tennis/rankings?groups=${groups}&provisional=${provisional}`)).rows;
+  assert.deepEqual((await ranks("UVA,DC")).map((row) => row.player_id), [a]);
+  assert.deepEqual((await ranks("Other")).map((row) => row.player_id), [b]);
+  assert.deepEqual(await ranks("UVA,DC,Other", 0), []);
+  assert.deepEqual(await ranks(""), []);
+  await call(0, "PATCH", path(a), { markers: [] });
+  assert.equal((await ranks("Other")).length, 2);
+});
+
+test("public player names follow the profile photo permission across record views", async (t) => {
+  const { app, users, call, match } = await setup(t);
+  const [owner, a, b, spectator] = users.map((user) => user.player_id);
+  const rename = app.db.prepare("UPDATE players SET name=? WHERE id=?");
+  rename.run("Mimo", owner);
+  rename.run("Mohammad Alcheikh Ali", a);
+  rename.run("Béatrice Émond", b);
+  app.db.prepare("UPDATE accounts SET approved=0 WHERE player_id=?").run(spectator);
+  for (let i = 0; i < 2; i++) {
+    const m = await call(0, "POST", "/api/games/tennis/matches", match());
+    await call(0, "POST", `/api/matches/${m.id}/accept`, { revision: 1 });
+    await call(0, "POST", `/api/matches/${m.id}/elo`, { revision: 1 });
+  }
+  const league = await call(0, "POST", "/api/competitions", {
+    game: "tennis",
+    name: "Summer Tennis League",
+    kind: "league",
+    entries: [[a], [b]],
+    settings: { bestOf: 1 },
+  });
+  const draw = await call(0, "POST", `/api/competitions/${league.id}/draw`, {});
+  const result = await call(0, "POST", "/api/games/tennis/matches", {
+    fixture: draw.fixtures[0].id,
+    score: match().score,
+  });
+  await call(0, "POST", `/api/matches/${result.id}/accept`, { revision: 1 });
+  const headToHead = `/api/players/${a}/head-to-head?game=tennis&opponent=${b}`;
+  for (const viewer of [null, 3]) {
+    const get = (url) => call(viewer, "GET", url);
+    assert.equal((await get(`/api/players/${a}`)).name, "Mohammad A");
+    assert.equal((await get(`/api/players/${owner}`)).name, "Mimo");
+    assert.equal((await get("/api/players?q=Alcheikh")).total, 0);
+    assert.equal((await get("/api/players?q=Mohammad%20A")).rows[0].id, a);
+    assert.equal((await get("/api/matches?game=tennis&q=Alcheikh")).total, 0);
+    assert.equal((await get("/api/matches?game=tennis&q=Mohammad%20A")).total, 3);
+    assert.deepEqual((await get(headToHead)).sides.map((p) => p.name), ["Mohammad A", "Béatrice É"]);
+    for (const url of [
+      "/api/recent-results",
+      "/api/games/tennis/rankings",
+      `/api/competitions/${league.id}`,
+      `/api/matches/${result.id}`,
+    ]) {
+      const payload = JSON.stringify(await get(url));
+      assert.match(payload, /Mohammad A/);
+      assert.doesNotMatch(payload, /Alcheikh Ali|Émond/);
+    }
+    assert.equal((await get(`/api/competitions/${league.id}`)).name, "Summer Tennis League");
+  }
+  assert.equal((await call(1, "GET", `/api/players/${a}`)).name, "Mohammad Alcheikh Ali");
+  assert.equal((await call(1, "GET", "/api/players?q=Alcheikh")).total, 1);
+  assert.equal((await call(1, "GET", headToHead)).sides[1].name, "Béatrice Émond");
+});
+
 test("football, Smash and doubles profiles use accepted scores for sport-specific stats", async (t) => {
   const { users, call } = await setup(t);
   const [a, b, c, d] = users.map((user) => user.player_id);

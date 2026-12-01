@@ -1,6 +1,7 @@
 import { bracketSeeds } from "./bracket-picks.js";
 import { bindFixtureScorePopover } from "./fixture-score-popover.js";
 import { watchFixtureNames } from "./fixture-names.js";
+import { shortPlayerName } from "./player-names.js";
 
 const CARD_HEIGHT = 148,
   PITCH = 176,
@@ -353,17 +354,20 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
       : '<span class="bt-avatar-placeholder" aria-hidden="true">' +
         (f.status === "bye" ? "–" : "?") +
         "</span>";
+    const fitNames = entry && f.round > 1;
     const identity =
       racket && entry
         ? entry.players
             .map(
               (player) =>
-                `<span class="bt-racket-person"><span class="bt-racket-name fixture-name-frame" data-scroll-name><span class="fixture-name-text">${esc(player.name)}</span></span>${UI.nationalityFlags(player)}</span>`,
+                `<span class="bt-racket-person">${fitNames ? UI.fitPlayerName(player.name) : `<span class="bt-racket-name fixture-name-frame" data-scroll-name><span class="fixture-name-text">${esc(player.name)}</span></span>`}${UI.nationalityFlags(player)}</span>`,
             )
             .join("")
-        : `<span class="fixture-name-text">${esc(entrant(f, side))}</span>`;
+        : fitNames
+          ? UI.fitPlayerName(entrant(f, side), entry.players.map((p) => shortPlayerName(p.name)).join(" + "))
+          : `<span class="fixture-name-text">${esc(entrant(f, side))}</span>`;
     return `<span class="bt-side ${won ? "bt-winner" : ""} ${entry ? "" : "bt-unresolved"}" data-entry="${f[side] || ""}">
-      <span class="bt-player">${seeds.has(f[side]) ? seedBadge(seeds.get(f[side])) : ""}<span class="bt-avatars ${doubles ? "bt-pair" : ""}" aria-hidden="true">${photos}</span><span class="bt-player-name ${racket && entry ? "bt-racket-identity" : "fixture-name-frame"}" ${racket && entry ? "" : "data-scroll-name"} title="${esc(entrant(f, side))}">${identity}</span></span>
+      <span class="bt-player">${seeds.has(f[side]) ? seedBadge(seeds.get(f[side])) : ""}<span class="bt-avatars ${doubles ? "bt-pair" : ""}" aria-hidden="true">${photos}</span><span class="bt-player-name ${racket && entry ? "bt-racket-identity" : "fixture-name-frame"}" ${(racket && entry) || fitNames ? "" : "data-scroll-name"} title="${esc(entrant(f, side))}">${identity}</span></span>
       ${fc ? `<span class="bt-team" title="${esc(team?.name || "Club not recorded")}" aria-label="${esc(team?.name || "Club not recorded")}">${team?.image ? `<img src="${esc(team.image)}" alt="" loading="lazy">` : `<span class="bt-club-code">${esc(team?.code || "—")}</span>`}</span>` : ""}
       <span class="bt-score"${score === "" ? ' aria-hidden="true"' : ""}>${fc && score !== "" && !f.forfeit ? UI.redCards(f.score?.redCards?.[n]) : ""}${esc(score)}${score !== "" && f.score?.pens ? ` <small class="bt-penalty">(${f.score.pens[n]})</small>` : ""}</span></span>`;
   }
@@ -445,7 +449,12 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
   const names = watchFixtureNames(container);
   const scorePreview = bindFixtureScorePopover(container, {
     findFixture: (id) => fixtures.find((f) => f.id === id),
-    names: entrant,
+    names: (f, side) => {
+      const id = f[side];
+      const past = f.priorLineups?.filter((p) => p.entry_id === id);
+      const players = past?.length ? past : entries.get(id)?.players;
+      return players?.length ? players.map((p) => p.name) : [entrant(f, side)];
+    },
     kind: APP.game.kind,
     esc,
   });

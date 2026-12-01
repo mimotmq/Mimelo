@@ -1032,6 +1032,9 @@ label.prediction-choice { cursor: pointer; }
   margin: 0 0 6px;
   font-weight: 650;
 }
+.fixture-score-table {
+  overflow-x: auto;
+}
 .fixture-score-popover table {
   width: auto;
   min-width: 0;
@@ -1043,8 +1046,18 @@ label.prediction-choice { cursor: pointer; }
 }
 .fixture-score-popover th[scope="row"] {
   text-align: start;
-  max-width: 16ch;
+  min-width: 10ch;
+  max-width: 26ch;
+  white-space: normal;
   overflow-wrap: anywhere;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.fixture-score-popover th[scope="row"] > span {
+  display: block;
 }
 .fixture-score-popover .fixture-game-winner,
 .fixture-score-popover .fixture-score-total {
@@ -1085,6 +1098,33 @@ label.prediction-choice { cursor: pointer; }
   margin: 0;
   font: inherit;
   color: inherit;
+}
+.fit-player-name {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fit-player-name > span {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fit-player-name > .fit-player-name-probe {
+  justify-self: start;
+  width: max-content;
+  visibility: hidden;
+}
+.fit-player-name-probe::before {
+  content: attr(data-name);
+}
+.match-score-person:has(> .fit-player-name) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 @media (prefers-reduced-motion: no-preference) {
   .fixture-name-frame[data-name-overflow] {

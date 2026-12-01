@@ -164,6 +164,28 @@ APP.run(async () => {
     photo.innerHTML = `<span data-admin-photo-preview>${UI.avatar(p.name, "", p.photo)}</span><div class="avatar-editor-copy"><b>Profile picture</b><p>PNG, JPEG, or WebP, up to 5 MB.</p><div class="avatar-editor-actions"><label class="btn btn-outline btn-sm" for="${inputId}">Upload photo</label><input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" hidden>${button("Remove photo", "remove-photo", p.has_photo ? "" : "disabled")}</div></div>`;
     if (approval) approval.closest("[data-account-access]").after(photo);
     else $(".dialog-body", d).prepend(photo);
+    const markers = document.createElement("form");
+    markers.className = "settings-form";
+    markers.innerHTML = `<fieldset class="ranking-filters"><legend>Player markers</legend>${["UVA", "DC"].map((marker) => `<label class="check"><input type="checkbox" name="markers" value="${marker}" ${p.profile?.markers?.includes(marker) ? "checked" : ""}>${marker}</label>`).join("")}</fieldset><div><button class="btn btn-outline btn-sm" type="submit">Save markers</button></div>`;
+    photo.after(markers);
+    markers.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = $("button", markers), message = $(".hint[role=alert]", d);
+      save.disabled = true;
+      try {
+        const result = await APP.api(`admin/players/${p.id}/markers`, {
+          markers: new FormData(markers).getAll("markers"),
+        }, "PATCH");
+        p.profile.markers = result.markers;
+        message.textContent = "Player markers saved.";
+        UI.toast(message.textContent);
+        await people();
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
     if (APP.me.site_admin) {
       const profile = p.profile || {};
       const nationalities = profileNationalities(profile);
@@ -177,7 +199,7 @@ APP.run(async () => {
       const form = document.createElement("form");
       form.className = "settings-form";
       form.innerHTML = `<h3>Display name and flairs</h3>${field("Display name", "admin-name", p.name, "text", "required")}${select("Nationality", "admin-nationality", choices, nationalities[0] || "")}${select("Second nationality", "admin-nationality-2", choices, nationalities[1] || "")}${field("Favourite team", "admin-team", profile.favoriteTeam || "")}${field("Smash tag", "admin-tag", profile.tag || "")}${field("Smash mains", "admin-mains", profile.mains || "")}<button class="btn btn-primary" type="submit">Save profile</button>`;
-      photo.after(form);
+      markers.after(form);
       form.onsubmit = async (event) => {
         event.preventDefault();
         const value = (id) => $("#field-" + id, form).value;
@@ -185,7 +207,7 @@ APP.run(async () => {
           await APP.api(
             `admin/players/${p.id}/profile`,
             {
-              name: value("admin-name"),
+              ...(value("admin-name") !== p.name ? { name: value("admin-name") } : {}),
               nationalities: [
                 value("admin-nationality"),
                 value("admin-nationality-2"),

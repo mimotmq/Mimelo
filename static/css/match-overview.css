@@ -137,6 +137,31 @@
 .match-table .match-result {
   min-width: 320px;
 }
+.ranking-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 4px 12px 8px;
+  border: 1px solid var(--line);
+}
+#overview-ranking-filters {
+  margin-inline: 16px;
+}
+.ranking-markers {
+  display: block;
+  color: var(--muted);
+}
+.match-day-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.match-day-filter input {
+  width: auto;
+}
 [data-view-panel="matches"] .match-table {
   min-width: 0;
 }

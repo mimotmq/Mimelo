@@ -34,7 +34,7 @@ APP.run(async () => {
     `${g.name}: independent ratings, competitions, and match records.`,
   );
   text("#overview-table-title", "Elo rankings");
-  text("#overview-table-sub", "? = provisional until 8 rated matches");
+  text("#overview-table-sub", "");
   text("#stat-leader-foot", "Singles Elo leader");
   text("#stat-leader .label", "Rating leader");
   text(
@@ -86,14 +86,62 @@ APP.run(async () => {
         }),
     );
   }
+  function rankingFilters(root) {
+    root.innerHTML = `<fieldset class="ranking-filters"><legend>Show in Elo rankings</legend>${["UVA", "DC", "Other", "Provisional"].map((label) =>
+      `<label class="check"><input type="checkbox" value="${label}" ${label === "Provisional" ? "" : "checked"}>${label}</label>`,
+    ).join("")}</fieldset>`;
+    return () => new URLSearchParams({
+      groups: $$('input:checked:not([value="Provisional"])', root).map((input) => input.value).join(","),
+      provisional: $('input[value="Provisional"]', root).checked ? "1" : "0",
+    });
+  }
+  const overviewFilters = $("#overview-ranking-filters"),
+    rankingsFilters = $("#ranking-filters"),
+    overviewParams = rankingFilters(overviewFilters),
+    rankingsParams = rankingFilters(rankingsFilters);
+  const formats = hasDoubles ? ["singles", "doubles"] : ["singles"];
+  let overviewRequest = 0;
+  async function loadOverviewRankings() {
+    const current = ++overviewRequest;
+    const [singles, doubles] = await Promise.all(formats.map((format) =>
+      APP.api(`games/${APP.slug}/rankings?format=${format}&limit=5&${overviewParams()}`),
+    ));
+    if (current !== overviewRequest) return;
+    const leader = singles.rows[0];
+    text("#stat-leader", leader?.name || "—");
+    text("#stat-leader-foot", leader ? UI.elo(leader) + " Elo" : "No ratings match the filters");
+    const table = $("#overview-table").closest("table");
+    const headings = "<tr><th>#</th><th>Player</th><th>Elo</th><th>W</th><th>L</th></tr>";
+    const rows = (result) => result.rows.map((p) =>
+      `<tr><td>${p.rank}</td><td>${rankingPlayer(p)}</td><td class="num">${UI.elo(p)}</td><td>${p.w || 0}</td><td>${p.l || 0}</td></tr>`,
+    ).join("") || '<tr><td colspan="5">No ratings match the filters.</td></tr>';
+    $("thead", table).innerHTML = headings;
+    $("#overview-table").innerHTML = rows(singles);
+    if (doubles) {
+      text("#overview-table-title", "Singles Elo rankings");
+      let section = $("#overview-doubles");
+      if (!section) {
+        section = document.createElement("div");
+        section.id = "overview-doubles";
+        table.closest(".table-wrap").after(section);
+      }
+      section.innerHTML = `<h3 class="panel-body">Doubles Elo rankings</h3><div class="table-wrap"><table><thead>${headings}</thead><tbody>${rows(doubles)}</tbody></table></div>`;
+    }
+  }
+  function rankingPlayer(player) {
+    const markers = ["UVA", "DC"].filter((marker) => player.profile?.markers?.includes(marker));
+    return UI.playerLink(player) + (markers.length
+      ? `<small class="ranking-markers">${markers.join(" · ")}</small>`
+      : "");
+  }
+  overviewFilters.onchange = () => loadOverviewRankings().catch((e) => UI.toast(e.message));
   async function overview() {
-    const [s, r, recent, pending, tournaments, doubles] = await Promise.all([
+    const [s, recent, pending, tournaments] = await Promise.all([
       APP.api(`games/${APP.slug}/summary`),
-      APP.api(`games/${APP.slug}/rankings?limit=5`),
       APP.api(`matches?game=${APP.slug}&limit=5`),
       APP.api(`matches?game=${APP.slug}&status=submitted&limit=5`),
       APP.api(`games/${APP.slug}/recent-competitions`),
-      hasDoubles ? APP.api(`games/${APP.slug}/rankings?format=doubles&limit=5`) : null,
+      loadOverviewRankings(),
     ]);
     $("#overview-competitions").hidden = !tournaments.length;
     $("#overview-competition-list").innerHTML = tournaments.map((c) =>
@@ -102,38 +150,12 @@ APP.run(async () => {
     text("#stat-players", s.players);
     text("#stat-matches", s.matches);
     text("#stat-pending", (s.pending || 0) + (s.elo_pending || 0));
-    text("#stat-leader", s.leader?.name || "—");
-    text(
-      "#stat-leader-foot",
-      s.leader ? UI.elo(s.leader) + " Elo" : "No rated matches yet",
-    );
     text("#stat-matches-foot", UI.count(s.accepted || 0, "accepted result"));
     text(
       "#stat-pending-foot",
       `${UI.count(s.pending || 0, "result")} · ${UI.count(s.elo_pending || 0, "Elo checkoff")}`,
     );
     text("#review-badge", (s.pending || 0) + (s.elo_pending || 0));
-    const table = $("#overview-table").closest("table");
-    $("thead", table).innerHTML =
-      "<tr><th>#</th><th>Player</th><th>Elo</th><th>W</th><th>L</th></tr>";
-    $("#overview-table").innerHTML =
-      r.rows
-        .map(
-          (p) =>
-            `<tr><td>${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num">${UI.elo(p)}</td><td>${p.w || 0}</td><td>${p.l || 0}</td></tr>`,
-        )
-        .join("") ||
-      '<tr><td colspan="5">The first Elo checkoff starts the rankings.</td></tr>';
-    if (hasDoubles) {
-      text("#overview-table-title", "Singles Elo rankings");
-      let section = $("#overview-doubles");
-      if (!section) {
-        section = document.createElement("div");
-        section.id = "overview-doubles";
-        $("#overview-table").closest(".table-wrap").after(section);
-      }
-      section.innerHTML = `<h3 class="panel-body">Doubles Elo rankings</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Elo</th><th>W</th><th>L</th></tr></thead><tbody>${doubles.rows.map((p) => `<tr><td>${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num">${UI.elo(p)}</td><td>${p.w || 0}</td><td>${p.l || 0}</td></tr>`).join("") || '<tr><td colspan="5">No rated doubles results yet.</td></tr>'}</tbody></table></div>`;
-    }
     $("#overview-activity").innerHTML =
       recent.rows
         .map(
@@ -147,15 +169,40 @@ APP.run(async () => {
         .join("") || UI.empty("No results waiting.");
     bindMatches();
   }
+  const matchDay = $("#match-day"), clearMatchDay = $("#clear-match-day");
+  matchDay.value = APP.params.get("day") || "";
+  let matchRequest = 0;
   async function matches(offset = 0) {
-    const result = await APP.api(
-      `matches?game=${APP.slug}&offset=${offset}&status=${matchStatus}&q=${encodeURIComponent($("#match-search").value)}`,
-    );
+    const current = ++matchRequest;
+    const query = new URLSearchParams({
+      game: APP.slug, offset, status: matchStatus, q: $("#match-search").value,
+    });
+    clearMatchDay.hidden = !matchDay.value;
+    if (matchDay.value) {
+      const start = new Date(matchDay.value + "T00:00:00");
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      query.set("from", start.getTime());
+      query.set("until", end.getTime());
+    }
+    const result = await APP.api("matches?" + query);
+    if (current !== matchRequest) return;
     $("#matches-body").innerHTML = matchRows(result.rows);
     UI.matchTable($("#matches-body").closest("table"));
     UI.pager($("[data-view-panel=matches]"), result, matches);
     bindMatches();
   }
+  matchDay.onchange = () => {
+    const url = new URL(location.href);
+    if (matchDay.value) url.searchParams.set("day", matchDay.value);
+    else url.searchParams.delete("day");
+    history.replaceState(history.state, "", url);
+    matches().catch((e) => UI.toast(e.message));
+  };
+  clearMatchDay.onclick = () => {
+    matchDay.value = "";
+    matchDay.onchange();
+  };
   $("#match-filters").innerHTML = [
     ["", "All"],
     ["submitted", "Pending result"],
@@ -186,7 +233,6 @@ APP.run(async () => {
     );
   };
   async function rankings() {
-    const formats = hasDoubles ? ["singles", "doubles"] : ["singles"];
     const panel = $("#panel-elo");
     let tables = $("#ranking-tables");
     if (!tables) {
@@ -198,17 +244,23 @@ APP.run(async () => {
     const markup = (format) => `<section class="ranking-format-table" data-format="${format}"><div class="table-wrap"><table class="game-ranking-table"><thead><tr><th>#</th><th>Player</th><th>Elo</th><th>Peak</th><th title="${g.kind === "fc" ? "Wins–draws–losses" : "Wins–losses"}">Record</th></tr></thead><tbody${format === "singles" ? ' id="elo-body"' : ""}></tbody></table></div></section>`;
     tables.innerHTML = markup("singles");
     doublesTables.innerHTML = hasDoubles ? markup("doubles") : "";
-    await Promise.all(formats.map(async (format) => {
+    const loaders = formats.map((format) => {
       const section = (format === "singles" ? tables : doublesTables).querySelector(`[data-format="${format}"]`);
+      let request = 0;
       const load = async (offset = 0) => {
-        const result = await APP.api(`games/${APP.slug}/rankings?format=${format}&offset=${offset}`);
+        const current = ++request;
+        const result = await APP.api(`games/${APP.slug}/rankings?format=${format}&offset=${offset}&${rankingsParams()}`);
+        if (current !== request || !section.isConnected) return;
         $("tbody", section).innerHTML = result.rows.map((p) =>
-          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}</td></tr>`
-        ).join("") || '<tr><td colspan="5">No rated results in this format yet.</td></tr>';
-        UI.pager(section, result, load);
+          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${rankingPlayer(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}</td></tr>`
+        ).join("") || '<tr><td colspan="5">No ratings match the filters.</td></tr>';
+        UI.pager(section, result, (page) => load(page).catch((e) => UI.toast(e.message)));
       };
-      await load();
-    }));
+      return load;
+    });
+    const loadRankings = () => Promise.all(loaders.map((load) => load()));
+    rankingsFilters.onchange = () => loadRankings().catch((e) => UI.toast(e.message));
+    await loadRankings();
     const comps = await APP.api(`competitions?game=${APP.slug}&limit=100`);
     const leagues = comps.rows.filter((c) =>
       ["league", "groups"].includes(c.kind),
@@ -393,9 +445,11 @@ APP.run(async () => {
         show(a.dataset.view).catch((e) => UI.toast(e.message));
       }),
   );
-  window.addEventListener("popstate", () =>
-    show(new URLSearchParams(location.search).get("view") || "overview", false),
-  );
+  window.addEventListener("popstate", () => {
+    const params = new URLSearchParams(location.search);
+    matchDay.value = params.get("day") || "";
+    show(params.get("view") || "overview", false).catch((e) => UI.toast(e.message));
+  });
   window.addEventListener("records-changed", () =>
     show(view, false).catch((e) => UI.toast(e.message)),
   );

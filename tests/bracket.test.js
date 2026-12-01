@@ -276,6 +276,29 @@ test("connected tournament cards mirror on desktop, swipe by round on mobile, an
       return photo.left > team.right;
     });
   assert.equal(identityOrder, true);
+  const opening = page.locator('.bt-match[data-match-round="0"] .bt-player-name').first();
+  assert.equal(await opening.locator("[data-fit-player-name]").count(), 0);
+  const session = await page.request.post(base + "/api/login", {
+    headers: { "x-mimelo-request": "1" },
+    data: { identity: h.users[0].handle, password: "BracketPassword!" },
+  });
+  assert.equal(session.status(), 200);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  const laterSelector = '.bt-match:not([data-match-round="0"]) .fit-player-name';
+  const later = page.locator(laterSelector).first();
+  await later.waitFor();
+  const full = await later.getAttribute("title");
+  const short = await later.getAttribute("data-short-player-name");
+  assert.notEqual(full, short);
+  await later.evaluate((label) => (label.style.width = "50px"));
+  await page.waitForFunction(({ selector, name }) =>
+    document.querySelector(selector)?.textContent === name,
+    { selector: laterSelector, name: short },
+  );
+  assert.equal(await opening.locator(".fixture-name-text").count(), 1);
+  assert.equal(await opening.locator("[data-fit-player-name]").count(), 0);
+  await later.evaluate((label) => (label.style.width = ""));
   mkdirSync("artifacts", { recursive: true });
   await page
     .locator("#cp-bracket")
@@ -932,6 +955,10 @@ test("spectators can save a double elimination prediction until the draw starts"
   assert.equal(closed.open, false);
   assert.deepEqual(closed.leaderboard, [
     { name: viewerName, mine: false, points: 1, rank: 1 },
+  ]);
+  const spectatorScores = await (await page.request.get(base + endpoint)).json();
+  assert.deepEqual(spectatorScores.leaderboard, [
+    { name: "Casey L", mine: true, points: 1, rank: 1 },
   ]);
   const late = await page.request.put(base + endpoint, {
     headers: {

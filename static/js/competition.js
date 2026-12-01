@@ -710,7 +710,9 @@ APP.run(async () => {
               return `<span class="fixture-side ${away ? "fixture-away" : "fixture-home"}">${
                 lineup(entry)
                   .map((p, i) => {
-                    const identity = `<span class="fixture-name-frame" data-scroll-name title="${esc(p.name)}"><span class="fixture-name-text">${esc(p.name)}</span></span>`;
+                    const identity = !isKnockout(f) || f.round > 1
+                      ? UI.fitPlayerName(p.name)
+                      : `<span class="fixture-name-frame" data-scroll-name title="${esc(p.name)}"><span class="fixture-name-text">${esc(p.name)}</span></span>`;
                     const photo = UI.avatar(p.name, "avatar-xs", p.photo);
                     const badge = i === 0 && seed ? seedBadge(seed) : "";
                     return `<span class="fixture-person">${away ? identity + photo + badge : badge + photo + identity}</span>`;
@@ -743,10 +745,10 @@ APP.run(async () => {
     fixtureScorePreview = bindFixtureScorePopover(fixtureGroups, {
       findFixture: (id) => orderedFixtures.find((f) => f.id === id),
       names: (f, side) => {
-        const past = f.priorLineups?.filter((p) => p.entry_id === f[side]);
-        return past?.length
-          ? past.map((p) => p.name).join(" + ")
-          : name(f[side]);
+        const id = f[side];
+        const past = f.priorLineups?.filter((p) => p.entry_id === id);
+        const players = past?.length ? past : c.entries.find((e) => e.id === id)?.players;
+        return players?.length ? players.map((p) => p.name) : [name(id)];
       },
       kind: APP.game.kind,
       esc,

@@ -137,6 +137,7 @@
             <div><h2 id="overview-table-title">Winter League table</h2><p class="sub" id="overview-table-sub">After 14 matches</p></div>
             <a class="panel-link" href="game.html?view=rankings">Full rankings <span data-icon="arrow" data-size="15"></span></a>
           </div>
+          <div id="overview-ranking-filters"></div>
           <div class="table-wrap">
             <table>
               <thead><tr><th class="c">#</th><th>Player</th><th>Teams</th><th class="c">P</th><th class="c">GD</th><th class="c">Pts</th><th>Form</th></tr></thead>
@@ -183,6 +184,11 @@
           <span data-icon="search" data-size="18"></span>
           <input class="input" type="search" id="match-search" placeholder="Search players or teams" aria-label="Search matches">
         </div>
+        <div class="match-day-filter">
+          <label for="match-day">Match date</label>
+          <input class="input" type="date" id="match-day">
+          <button type="button" class="btn btn-outline btn-sm" id="clear-match-day" hidden>Clear date</button>
+        </div>
       </div>
 
       <div class="table-wrap">
@@ -212,6 +218,7 @@
         </div>
       </div>
 
+      <div id="ranking-filters"></div>
       <div class="panel" id="panel-elo" role="tabpanel" aria-labelledby="tab-elo">
         <div class="panel-head"><div><h2>Elo ratings</h2></div><span class="chip">All time</span></div>
         <div class="table-wrap">
@@ -647,7 +654,7 @@
 <script src="js/elo.js?v=players-uva-ready"></script>
 <script src="js/competition-store.js?v=players-uva-ready"></script>
 <script src="js/competition-results.js"></script>
-<script src="js/game.js?v=players-uva-ready"></script>
+<script src="js/game.js?v=player-records"></script>
 <script src="js/competition-create.js?v=players-uva-ready"></script>
 <script src="js/competition-results-ui.js"></script>
 </body>

@@ -45,9 +45,9 @@ export function bindFixtureScorePopover(
     active = { id, card, button };
     pinned = pin;
     button?.setAttribute("aria-expanded", "true");
-    panel.innerHTML = `<p class="fixture-score-title">${title}</p><table aria-label="${title}"><thead>
+    panel.innerHTML = `<p class="fixture-score-title">${title}</p><div class="fixture-score-table"><table aria-label="${title}"><thead>
       <tr><th scope="col"><span class="sr-only">Entrant</span></th>${games.map((_, i) => `<th scope="col">${kind === "fc" ? "Leg " : ""}${i + 1}</th>`).join("")}<th scope="col" class="fixture-score-total">${kind === "fc" ? "Aggregate" : "Total"}</th></tr>
-      </thead><tbody>${["a", "b"].map((side, i) => `<tr><th scope="row">${esc(names(fixture, side))}</th>${games.map((game) => `<td${game.winner === i ? ' class="fixture-game-winner"' : ""}>${esc(game[side])}</td>`).join("")}<td class="fixture-score-total">${esc(fixture[side + "_score"])}</td></tr>`).join("")}</tbody></table>`;
+      </thead><tbody>${["a", "b"].map((side, i) => `<tr><th scope="row">${names(fixture, side).map((name) => `<span>${esc(name)}</span>`).join("")}</th>${games.map((game) => `<td${game.winner === i ? ' class="fixture-game-winner"' : ""}>${esc(game[side])}</td>`).join("")}<td class="fixture-score-total">${esc(fixture[side + "_score"])}</td></tr>`).join("")}</tbody></table></div>`;
     panel.hidden = false;
     panel.showPopover();
     place();

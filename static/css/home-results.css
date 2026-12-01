@@ -240,6 +240,22 @@
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
+.recent-result [data-score-format="doubles"] .tennis-score-player > span {
+  display: grid;
+  gap: 3px;
+}
+.recent-result [data-score-format="doubles"] .score-pair-separator {
+  display: none;
+}
+.recent-result [data-score-format="doubles"] .score-player-identity {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.recent-result [data-score-format="doubles"] .score-player-identity > span:not([aria-hidden]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .recent-result .match-stock-icons .catalog-stock-icon {
   width: 20px;
   height: 20px;
@@ -267,8 +283,8 @@
     padding: 7px 12px;
   }
   .recent-result {
-    flex-basis: 330px;
-    width: 330px;
+    flex-basis: min(330px, 100vw);
+    width: min(330px, 100vw);
   }
   .recent-result a {
     padding: 9px 12px;

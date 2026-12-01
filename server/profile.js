@@ -1,5 +1,16 @@
 import { readFileSync } from "node:fs";
 import { assert } from "./db.js";
+import { shortPlayerName } from "../static/js/player-names.js";
+
+export { shortPlayerName };
+
+export function playerNameFor(viewer, name) {
+  return viewer?.approved ? name : shortPlayerName(name);
+}
+
+export function playerFor(viewer, player) {
+  return { ...player, name: playerNameFor(viewer, player.name) };
+}
 
 const countries = JSON.parse(
   readFileSync(new URL("../static/catalogs/countries.json", import.meta.url)),

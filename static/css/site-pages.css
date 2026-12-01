@@ -76,6 +76,107 @@
 .score-pair-separator {
   white-space: pre;
 }
+.player-recent-panel {
+  grid-column: 1 / -1;
+}
+.profile-match-table .match-result {
+  width: 55%;
+}
+.profile-match-table .match-meta {
+  overflow-wrap: anywhere;
+}
+.player-tabs {
+  flex-wrap: wrap;
+}
+.placement-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.placement-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.placement-list li:last-child {
+  border-bottom: 0;
+}
+.placement-list small {
+  display: block;
+  color: var(--muted);
+}
+.placement-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.placement-results .chip {
+  white-space: normal;
+}
+.player-opponent-field {
+  max-width: 360px;
+}
+.comparison-section {
+  margin-top: 24px;
+}
+.comparison-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 8px;
+}
+.comparison-stats > div {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.comparison-stats dt,
+.comparison-stats small {
+  color: var(--muted);
+}
+.comparison-stats dd {
+  margin: 3px 0 0;
+  font-weight: 700;
+}
+@media (max-width: 700px) {
+  .profile-match-table {
+    min-width: 0;
+    display: block;
+  }
+  .profile-match-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .profile-match-table tbody { display: block; }
+  .profile-match-table .match-record {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    gap: 6px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .profile-match-table .match-record td {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .profile-match-table :is(.match-date, .match-result) {
+    grid-column: 1 / -1;
+  }
+  .profile-match-table .match-meta::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: .75rem;
+  }
+}
 .profile-games {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -26,7 +26,8 @@ APP.run(async () => {
   $("#player-flairs").innerHTML = renderProfileFlairs(
     p.profile,
     overview ? null : APP.game.kind,
-  );
+  ) + ["UVA", "DC"].filter((marker) => p.profile.markers?.includes(marker))
+    .map((marker) => `<span class="chip">${marker}</span>`).join("");
   if (p.profile.bio) {
     $(".player-hero").insertAdjacentHTML(
       "afterend",
@@ -34,19 +35,42 @@ APP.run(async () => {
     );
   }
   const records = p.records || [];
+  let placements = await APP.api(`players/${id}/placements`);
+  const playerFormats = (game) => [...new Set([
+    ...records.filter((r) => r.game === game).map((r) => r.format),
+    ...placements.filter((r) => r.game === game).map((r) => r.format),
+  ])];
   const activeGames = APP.games.filter((g) =>
-    records.some((r) => r.game === g.slug),
+    playerFormats(g.slug).length,
   );
   const filterRow = $("#record-link").closest(".filter-row");
   const usagePanel = $("#player-teams").closest(".panel");
-  $$(".notice-card").forEach((el) => {
-    el.innerHTML =
-      "<h3>Independent records</h3><p>Each game keeps its own ratings and results. Accepted results need a separate admin Elo checkoff.</p>";
-  });
   function hideDetails() {
     filterRow.hidden = true;
-    $("#pp-overview").hidden = true;
-    $("#pp-matches").hidden = true;
+    $$("[role=tabpanel]", $("main")).forEach((panel) => (panel.hidden = true));
+  }
+  function renderPlacements(target, rows, allGames = false) {
+    const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13
+      ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+    target.innerHTML = rows.length
+      ? `<ul class="placement-list">${rows.map((row) => {
+          const gameName = APP.games.find((g) => g.slug === row.game)?.name;
+          const round = row.knockout;
+          const knockout = round && (round.place ? ordinal(round.place) : round.best
+            ? "Best " + round.best : {
+              not_qualified: "Not qualified", pending: "Awaiting draw", in_progress: "In progress", unplaced: "No placing",
+            }[round.state]);
+          const table = row.table && `${ordinal(row.table.place)}${row.table.complete ? "" : " (current)"}`;
+          const standingsLabel = row.kind === "league" ? "League" : "Group " + row.table?.pool;
+          const items = [
+            table && `${standingsLabel} · ${table}`,
+            knockout && `Knockout · ${knockout}`,
+            row.withdrawn && "Withdrawn",
+            row.former && "Former roster member",
+          ].filter(Boolean);
+          return `<li><div><a class="panel-link" href="${esc(APP.url("competition", { game: row.game, id: row.id }))}">${esc(row.name)}</a>${allGames ? `<small>${esc(gameName)} · ${row.format === "doubles" ? "Doubles" : "Singles"}</small>` : ""}</div><div class="placement-results">${items.map((item) => `<span class="chip">${esc(item)}</span>`).join("") || '<span class="muted">Awaiting draw</span>'}</div></li>`;
+        }).join("")}</ul>`
+      : UI.empty("No competition entries in this game and format.");
   }
   if (overview) {
     hideDetails();
@@ -64,12 +88,13 @@ APP.run(async () => {
         ? `<div class="profile-games">${activeGames
             .map((g) => {
               const pools = records.filter((r) => r.game === g.slug);
-              return `<a class="profile-game-card panel" data-profile-game="${g.slug}" href="${esc(profileUrl(g.slug))}"><h2>${esc(g.name)}</h2>${pools
-                .map((pool) => {
+              return `<a class="profile-game-card panel" data-profile-game="${g.slug}" href="${esc(profileUrl(g.slug))}"><h2>${esc(g.name)}</h2>${playerFormats(g.slug)
+                .map((format) => {
+                  const pool = pools.find((r) => r.format === format);
                   const rating = p.ratings.find(
-                    (r) => r.game === g.slug && r.format === pool.format,
+                    (r) => r.game === g.slug && r.format === format,
                   );
-                  return `<div class="profile-game-format"><span>${pool.format === "doubles" ? "Doubles" : "Singles"} · ${UI.count(pool.matches, "match", "matches")}</span>${rating ? `<b>${UI.elo(rating)} Elo</b>` : "<span>Not rated yet</span>"}</div>`;
+                  return `<div class="profile-game-format"><span>${format === "doubles" ? "Doubles" : "Singles"} · ${UI.count(pool?.matches || 0, "match", "matches")}</span>${rating ? `<b>${UI.elo(rating)} Elo</b>` : "<span>Not rated yet</span>"}</div>`;
                 })
                 .join(
                   "",
@@ -78,15 +103,22 @@ APP.run(async () => {
             .join("")}</div>`
         : UI.empty("No recorded games yet."));
     ($(".profile-bio") || $(".player-hero")).after(section);
+    if (placements.length) {
+      const competitionSection = document.createElement("section");
+      competitionSection.className = "panel profile-game-section";
+      competitionSection.innerHTML = '<div class="panel-head"><h2>Competition placements</h2></div><div></div>';
+      renderPlacements(competitionSection.lastElementChild, placements, true);
+      section.after(competitionSection);
+    }
     return;
   }
   const game = APP.games.find((g) => g.slug === requestedGame);
-  const pools = records.filter((r) => r.game === requestedGame);
+  const formats = playerFormats(requestedGame);
   const header = document.createElement("div");
   header.className = "profile-game-header";
   header.innerHTML = `<a class="btn btn-outline btn-sm" href="${esc(profileUrl())}">All games</a><h2>${esc(game?.name || "Game records")}</h2>`;
   filterRow.before(header);
-  if (!game || !pools.length) {
+  if (!game || !formats.length) {
     hideDetails();
     $(".player-elo").hidden = true;
     $("#player-stats").hidden = true;
@@ -100,11 +132,11 @@ APP.run(async () => {
     );
     return;
   }
-  let format = pools.some((r) => r.format === APP.params.get("format"))
+  let format = formats.includes(APP.params.get("format"))
     ? APP.params.get("format")
-    : pools.some((r) => r.format === "singles")
+    : formats.includes("singles")
       ? "singles"
-      : pools[0].format;
+      : formats[0];
   const selector = document.createElement("div");
   selector.className = "filter-row";
   selector.innerHTML =
@@ -114,13 +146,13 @@ APP.run(async () => {
       [["", "All games"], ...activeGames.map((g) => [g.slug, g.name])],
       game.slug,
     ) +
-    (pools.length > 1
+    (formats.length > 1
       ? UI.select(
           "Rating format",
           "profile-format",
-          pools.map((pool) => [
-            pool.format,
-            pool.format === "doubles" ? "Doubles" : "Singles",
+          formats.map((format) => [
+            format,
+            format === "doubles" ? "Doubles" : "Singles",
           ]),
           format,
         )
@@ -135,18 +167,95 @@ APP.run(async () => {
     .closest(".panel")
     .querySelector(".panel-link");
   allMatches.href = profileUrl(game.slug, format) + "#matches";
-  allMatches.onclick = (event) => {
-    event.preventDefault();
-    $("#pt-matches").click();
+  const activateTab = () => {
+    const tab = document.getElementById("pt-" + location.hash.slice(1));
+    if (tab?.matches('[role="tab"]')) tab.click();
   };
-  async function render(offset = 0, refresh = false) {
-    if (refresh) p = await APP.api("players/" + id);
-    const [book, result] = await Promise.all([
-      APP.api(`players/${id}/record?game=${game.slug}&format=${format}`),
-      APP.api(
-        `matches?game=${game.slug}&player=${id}&format=${format}&offset=${offset}`,
-      ),
+  window.addEventListener("hashchange", activateTab);
+  activateTab();
+  const matchParams = () => `game=${game.slug}&player=${id}&format=${format}`;
+  function bindMatchLinks(root) {
+    $$("[data-match]", root).forEach((link) => {
+      link.onclick = (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        UI.matchDialog(link.dataset.match).catch((error) => UI.toast(error.message));
+      };
+    });
+  }
+  function renderMatches(target, matches) {
+    target.innerHTML = matches.map((m) => {
+      const entry = m.ledger.find((l) => l.player_id === id);
+      return `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m, { namesOnly: true })}</td><td>${esc(m.competition_name || "Friendly")}</td><td>${esc(UI.status(m))}</td><td>${entry ? UI.rating(entry.delta) : "—"}</td></tr>`;
+    }).join("") || '<tr><td colspan="5">No matching results.</td></tr>';
+    UI.matchTable(target.closest("table"));
+    bindMatchLinks(target);
+  }
+  let matchRequest = 0;
+  async function loadMatches(offset = 0) {
+    const current = ++matchRequest;
+    const result = await APP.api(`matches?${matchParams()}&offset=${offset}`);
+    if (current !== matchRequest) return;
+    text("#match-count", UI.count(result.total, "match", "matches"));
+    renderMatches($("#all-matches-body"), result.rows);
+    UI.pager($("#pp-matches"), result, (page) => loadMatches(page).catch((e) => UI.toast(e.message)));
+    return result.total;
+  }
+  const opponent = $("#head-to-head-opponent"), comparison = $("#head-to-head-results");
+  await UI.picker(opponent, { exclude: id });
+  let comparisonRequest = 0;
+  async function compare(offset = 0) {
+    const current = ++comparisonRequest;
+    if (!opponent.value) {
+      comparison.innerHTML = UI.empty("Choose a player to compare records.");
+      return;
+    }
+    if (!offset) comparison.innerHTML = UI.empty("Loading head-to-head…");
+    try {
+      const result = await APP.api(`players/${id}/head-to-head?game=${game.slug}&format=${format}&opponent=${opponent.value}&offset=${offset}`);
+      if (current !== comparisonRequest) return;
+      const { americanOdds } = await import("./match-overview.js");
+      if (current !== comparisonRequest) return;
+      const [a, b] = result.sides;
+      const scoreLabel = { fc: "Goals", tennis: "Sets" }[game.kind] || "Games";
+      const stat = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+      const stats = [
+        stat("Matches played", result.total),
+        stat(a.name + " wins", result.wins),
+        ...(game.kind === "fc" || result.draws ? [stat("Draws", result.draws)] : []),
+        stat(b.name + " wins", result.losses),
+        stat(scoreLabel + " · " + a.name, result.score_for),
+        stat(scoreLabel + " · " + b.name, result.score_against),
+      ];
+      const odds = result.odds.outcomes.map(({ side, probability }) => {
+        const player = result.sides[side];
+        const percent = probability.toLocaleString(undefined, { style: "percent", maximumFractionDigits: 1 });
+        return `<div><dt>${esc(player?.name || "Draw")}</dt><dd>${percent} <small>(${americanOdds(probability)})</small></dd>${player ? `<small>${UI.elo(player)} Elo</small>` : ""}</div>`;
+      });
+      if (!offset) comparison.innerHTML = `<section class="comparison-section"><h3>Current Elo odds</h3><p class="hint">${format === "doubles" ? "Compares the two players’ individual doubles ratings. Team odds depend on both partners." : game.kind === "fc" ? "Before penalties, with teams treated as equal." : "Based on current singles ratings."}${result.odds.provisional ? " Includes provisional Elo." : ""}</p><dl class="comparison-stats">${odds.join("")}</dl></section><section class="comparison-section"><h3>Head-to-head record</h3><p class="hint">Accepted results played against each other${format === "doubles" ? " on opposing sides" : ""}.</p><dl class="comparison-stats">${stats.join("")}</dl></section><section id="comparison-matches" class="comparison-section"><h3>Previous matches</h3><div class="table-wrap"><table class="profile-match-table"><thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead><tbody></tbody></table></div></section>`;
+      const meetings = $("#comparison-matches");
+      renderMatches($("tbody", meetings), result.rows);
+      if (result.total > result.limit || offset) UI.pager(meetings, result, compare);
+    } catch (error) {
+      if (current === comparisonRequest) comparison.innerHTML = UI.empty(error.message);
+    }
+  }
+  opponent.onchange = () => compare();
+  await compare();
+  async function render(refresh = false) {
+    if (refresh) [p, placements] = await Promise.all([
+      APP.api("players/" + id),
+      APP.api(`players/${id}/placements`),
     ]);
+    const renderFormat = format;
+    const [book, recent, total] = await Promise.all([
+      APP.api(`players/${id}/record?game=${game.slug}&format=${format}`),
+      APP.api(`matches?${matchParams()}&status=accepted&limit=5`),
+      loadMatches(),
+    ]);
+    if (renderFormat !== format || total === undefined) return;
+    renderMatches($("#recent-body"), recent.rows);
+    renderPlacements($("#player-placements"), placements.filter((row) => row.game === game.slug && row.format === format));
     const rating = p.ratings.find(
       (r) => r.game === game.slug && r.format === format,
     );
@@ -171,7 +280,7 @@ APP.run(async () => {
       game.kind === "fc"
         ? [book.w + "–" + book.d + "–" + book.l, "Match W–D–L"]
         : [book.w + "–" + book.l, "Match W–L"],
-      [result.total, "Recorded " + format + " matches"],
+      [total, "Recorded " + format + " matches"],
     ];
     if (game.kind === "fc") {
       statistics.push(
@@ -196,38 +305,10 @@ APP.run(async () => {
             (book.provisional ? " · provisional" : " all time")
         : "Not rated yet",
     );
-    text("#match-count", UI.count(result.total, "match", "matches"));
     text(
       ".player-grid .panel:first-child .sub",
       "Latest 200 Elo checkoffs in this game and format",
     );
-    const rows = result.rows
-      .map((m) => {
-        const entry = m.ledger.find((l) => l.player_id === id);
-        return `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m, { namesOnly: true })}</td><td>${esc(m.competition_name || "Friendly")}</td><td>${UI.status(m)}</td><td>${entry ? UI.rating(entry.delta) : "—"}</td></tr>`;
-      })
-      .join("");
-    for (const body of ["#recent-body", "#all-matches-body"]) {
-      const target = $(body);
-      $("thead", target.closest("table")).innerHTML =
-        "<tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr>";
-      target.innerHTML =
-        rows || '<tr><td colspan="5">No matching results.</td></tr>';
-      UI.matchTable(target.closest("table"));
-    }
-    $("#recent-body").closest(".panel").querySelector(".sub").textContent =
-      "Accepted and pending results";
-    $$("[data-match]").forEach((button) => {
-      button.onclick = (event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-          return;
-        event.preventDefault();
-        UI.matchDialog(button.dataset.match).catch((error) =>
-          UI.toast(error.message),
-        );
-      };
-    });
-    UI.pager($("#pp-matches"), result, render);
     const history = [...book.history].reverse();
     const historyPanel = $("#spark-wrap").closest(".panel");
     historyPanel.hidden = history.length === 0;
@@ -269,10 +350,12 @@ APP.run(async () => {
   if ($("#field-profile-format"))
     $("#field-profile-format").onchange = async (event) => {
       format = event.target.value;
-      await render();
+      allMatches.href = profileUrl(game.slug, format) + "#matches";
+      history.replaceState(history.state, "", profileUrl(game.slug, format) + location.hash);
+      await Promise.all([render(), compare()]).catch((error) => UI.toast(error.message));
     };
   window.addEventListener("records-changed", () =>
-    render(0, true).catch((error) => UI.toast(error.message)),
+    Promise.all([render(true), compare()]).catch((error) => UI.toast(error.message)),
   );
   await render();
 });
