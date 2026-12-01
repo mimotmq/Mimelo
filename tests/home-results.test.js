@@ -270,13 +270,19 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
       await football.locator(".fc-scoreline .catalog-stock-icon").count(),
       2,
     );
-    const separator = football.locator(".fc-score-separator");
     const extraTime = football.locator(".fc-extra-time");
     assert.equal(await extraTime.innerText(), "a.e.t.");
-    const dashBox = await separator.boundingBox();
-    const labelBox = await extraTime.boundingBox();
-    assert(Math.abs(dashBox.x + dashBox.width / 2 - labelBox.x - labelBox.width / 2) < 1);
-    assert(labelBox.y >= dashBox.y + dashBox.height - 1);
+    // Read both bounds in the same frame while the score strip is moving.
+    const { centerOffset, verticalGap } = await extraTime.evaluate((label) => {
+      const dashBox = label.closest(".fc-score-separator").getBoundingClientRect();
+      const labelBox = label.getBoundingClientRect();
+      return {
+        centerOffset: Math.abs(dashBox.x + dashBox.width / 2 - labelBox.x - labelBox.width / 2),
+        verticalGap: labelBox.y - dashBox.bottom,
+      };
+    });
+    assert(centerOffset < 1);
+    assert(verticalGap >= -1);
     assert.match(
       await football
         .locator(".match-team-label")
