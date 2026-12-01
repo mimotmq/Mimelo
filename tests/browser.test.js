@@ -679,7 +679,10 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
     const dialog = page.locator("dialog[open]");
     const fitted = dialog.locator('.fc-player [data-fit-player-name][title="Bashar Ibrahimi"]');
     await fitted.waitFor();
-    if (width === 320) await checkName(dialog, "Bashar I");
+    if (width === 320) {
+      await fitted.getByText("Bashar I", { exact: true }).waitFor();
+      await checkName(dialog, "Bashar I");
+    }
     if (width === 1440) await checkName(dialog, "Bashar Ibrahimi");
     if (width === 320) {
       await page.setViewportSize({ width: 1440, height: 900 });
