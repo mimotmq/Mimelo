@@ -2174,20 +2174,46 @@ export async function createApp(options = {}) {
     );
     return { id, user };
   }
+  const playerMarkers = ["UVA", "DC"];
+  const updateMarkers = db.prepare("UPDATE players SET profile=json_set(profile,'$.markers',json(?)) WHERE id=?");
+  function savePlayerMarkers(id, markers, user) {
+    updateMarkers.run(JSON.stringify(markers), id);
+    audit(db, user, "player.markers", id, { markers });
+  }
   app.patch("/api/admin/players/:id/markers", async (req) => {
     const { id, user } = administeredPlayer(req);
     const { markers } = req.body || {};
     assert(
-      Array.isArray(markers) && markers.length <= 2 &&
-        markers.every((marker) => ["UVA", "DC"].includes(marker)),
+      Array.isArray(markers) && markers.length <= playerMarkers.length &&
+        markers.every((marker) => playerMarkers.includes(marker)),
       "Choose UVA or DC markers.",
     );
     return tx(() => {
       const updated = [...new Set(markers)];
-      db.prepare("UPDATE players SET profile=json_set(profile,'$.markers',json(?)) WHERE id=?")
-        .run(JSON.stringify(updated), id);
-      audit(db, user, "player.markers", id, { markers: updated });
+      savePlayerMarkers(id, updated, user);
       return { markers: updated };
+    });
+  });
+  app.patch("/api/admin/players/markers", async (req) => {
+    const user = site(req);
+    const { marker, players, enabled } = req.body || {};
+    assert(playerMarkers.includes(marker), "Choose a UVA or DC marker.");
+    assert(typeof enabled === "boolean", "Choose whether to add or remove the marker.");
+    assert(Array.isArray(players) && players.length, "Select at least one player.");
+    const ids = [...new Set(players.map((id) => integer(id, 1)))];
+    return tx(() => {
+      const rows = db.prepare(`SELECT id,profile FROM players
+        WHERE id IN (SELECT value FROM json_each(?)) AND json_extract(profile,'$.merged_into') IS NULL`).all(JSON.stringify(ids));
+      assert(rows.length === ids.length, "One or more selected players are no longer available.", 404);
+      let changed = 0;
+      for (const { id, profile } of rows) {
+        const existing = json(profile).markers;
+        const markers = Array.isArray(existing) ? existing : [];
+        if (markers.includes(marker) === enabled) continue;
+        savePlayerMarkers(id, enabled ? [...markers, marker] : markers.filter((value) => value !== marker), user);
+        changed++;
+      }
+      return { changed };
     });
   });
   app.patch("/api/admin/players/:id/profile", async (req) => {

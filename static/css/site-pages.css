@@ -21,6 +21,16 @@
   margin-block: 16px;
   color: var(--muted);
 }
+.role-tag-player {
+  flex-direction: row;
+  align-items: center;
+  margin-block: 6px;
+  cursor: pointer;
+}
+.role-tag-player small {
+  display: block;
+  font-size: .8rem;
+}
 .profile-fieldset {
   display: grid;
   gap: 16px;

@@ -326,6 +326,26 @@ test("global profiles show real game records, nationalities use flags, and admin
   }
   await visit("/admin.html");
   await page.getByRole("tab", { name: "Roles" }).click();
+  const roleSearch = page.getByRole("searchbox", { name: "Search players" });
+  const alexTag = page.getByRole("checkbox", { name: /Alex Morgan/ });
+  const fillTag = page.getByRole("checkbox", { name: /Photo Fill-in/ });
+  await roleSearch.fill("Alex");
+  await fillTag.waitFor({ state: "detached" });
+  await alexTag.check();
+  await roleSearch.fill("Photo Fill-in");
+  await fillTag.check();
+  assert.equal(await page.locator("#role-selection").innerText(), "2 players selected");
+  await page.getByRole("button", { name: "Add UVA", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Added UVA to 2 players." }).waitFor();
+  for (const id of [users[0].player_id, fill.id])
+    assert.deepEqual((await call(`players/${id}`, undefined, "GET")).profile.markers, ["UVA"]);
+  await roleSearch.clear();
+  await alexTag.check();
+  await fillTag.check();
+  await page.getByRole("button", { name: "Remove UVA", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Removed UVA from 2 players." }).waitFor();
+  await page.getByLabel("Role", { exact: true }).selectOption("marker:DC");
+  assert.equal(await page.getByRole("button", { name: "Add DC", exact: true }).isVisible(), true);
   await page.getByLabel("Role", { exact: true }).selectOption("tt");
   await page.getByRole("button", { name: "Add Jordan Smith" }).click();
   const removeRole = page.getByRole("button", { name: "Remove Jordan Smith" });

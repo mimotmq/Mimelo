@@ -114,6 +114,17 @@ test("ranking markers are admin-managed and compose with provisional visibility"
   assert.deepEqual(await ranks(""), []);
   await call(0, "PATCH", path(a), { markers: [] });
   assert.equal((await ranks("Other")).length, 2);
+  const bulk = "/api/admin/players/markers";
+  await call(3, "PATCH", bulk, { marker: "UVA", players: [a, b], enabled: true }, 403);
+  await call(0, "PATCH", path(a), { markers: ["DC"] });
+  await call(0, "PATCH", bulk, { marker: "UVA", players: [a, b, 999999], enabled: true }, 404);
+  assert.deepEqual(await ranks("UVA"), []);
+  assert.deepEqual(await call(0, "PATCH", bulk, { marker: "UVA", players: [a, b, a], enabled: true }), { changed: 2 });
+  assert.equal((await ranks("UVA")).length, 2);
+  assert.deepEqual(await call(0, "PATCH", bulk, { marker: "UVA", players: [a, b], enabled: false }), { changed: 2 });
+  const saved = await call(null, "GET", `/api/players/${a}`);
+  assert.deepEqual(saved.profile.markers, ["DC"]);
+  assert.equal(saved.profile.bio, "Player bio");
 });
 
 test("public player names follow the profile photo permission across record views", async (t) => {

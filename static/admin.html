@@ -81,12 +81,23 @@
       </section>
 
       <section class="settings-card panel" id="adp-roles" role="tabpanel" aria-labelledby="adt-roles" hidden>
-        <h2>Game admin roles</h2>
+        <h2>Player tags and game admin roles</h2>
         <div id="role-choice"></div>
-        <h3>Assigned accounts</h3>
-        <div id="role-members"></div>
-        <h3>Add accounts</h3>
+        <section id="role-assignments">
+          <h3>Assigned accounts</h3>
+          <div id="role-members"></div>
+        </section>
+        <h3 id="role-candidates-title">Add accounts</h3>
         <div class="field"><label for="role-search">Search accounts</label><input class="input" id="role-search" type="search"></div>
+        <div id="role-bulk-actions" hidden>
+          <div class="form-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="role-tag-add">Add tag</button>
+            <button type="button" class="btn btn-outline btn-sm" id="role-tag-remove">Remove tag</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="role-tag-select">Select this page</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="role-tag-clear">Clear selection</button>
+          </div>
+          <p class="hint" id="role-selection" aria-live="polite"></p>
+        </div>
         <div id="role-candidates"></div>
         <p id="role-status" role="status"></p>
       </section>
@@ -163,6 +174,6 @@
 
 <script src="js/data.js?v=table-tennis-20261112"></script>
 <script src="js/ui.js?v=table-tennis-20261112"></script>
-<script src="js/admin.js?v=role-management"></script>
+<script src="js/admin.js?v=bulk-player-tags"></script>
 </body>
 </html>

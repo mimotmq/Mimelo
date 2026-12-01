@@ -47,11 +47,87 @@ APP.run(async () => {
   let loadRoles = async () => {};
   if (APP.me.site_admin) {
     $("#adt-roles").hidden = false;
-    $("#role-choice").innerHTML = select("Role", "admin-role", games.map((game) =>
-      [game.slug, game.name + " admin"]), games[0]?.slug);
+    $("#role-choice").innerHTML = select("Role", "admin-role", [
+      ["marker:UVA", "UVA tag"],
+      ["marker:DC", "DC tag"],
+      ...games.map((game) => [game.slug, game.name + " admin"]),
+    ], "marker:UVA");
     const role = $("#field-admin-role"), query = $("#role-search"), status = $("#role-status");
     const candidates = $("#role-candidates"), members = $("#role-members");
-    let request = 0, timer;
+    const addTag = $("#role-tag-add"), removeTag = $("#role-tag-remove");
+    const selectPage = $("#role-tag-select"), clearSelection = $("#role-tag-clear");
+    const selected = new Set();
+    const tag = () => role.value.startsWith("marker:") ? role.value.slice("marker:".length) : "";
+    let request = 0, timer, saving = false;
+
+    function updateSelection() {
+      const boxes = $$("[data-tag-player]", candidates);
+      boxes.forEach((box) => { box.checked = selected.has(Number(box.value)); });
+      addTag.disabled = removeTag.disabled = clearSelection.disabled = saving || !selected.size;
+      selectPage.disabled = saving || !boxes.some((box) => !box.checked);
+      text("#role-selection", UI.count(selected.size, "player") + " selected");
+    }
+
+    function renderTagPlayers(rows, marker) {
+      candidates.innerHTML = rows.length ? rows.map((player) => {
+        const account = player.handle ? "@" + player.handle : "Fill-in";
+        const tagged = player.profile?.markers?.includes(marker);
+        return `<label class="flair-item role-tag-player"><span class="check"><input type="checkbox" data-tag-player value="${player.id}"><span><b>${esc(player.name)}</b><small class="muted">${esc(account)}</small></span></span><span class="muted">${tagged ? "Tagged" : "Untagged"}</span></label>`;
+      }).join("") : UI.empty("No matching players.");
+      $$("[data-tag-player]", candidates).forEach((box) => {
+        box.onchange = () => {
+          const id = Number(box.value);
+          if (box.checked) selected.add(id);
+          else selected.delete(id);
+          updateSelection();
+        };
+      });
+      updateSelection();
+    }
+
+    function showRoleControls() {
+      const marker = tag();
+      $("#role-assignments").hidden = Boolean(marker);
+      $("#role-bulk-actions").hidden = !marker;
+      text("#role-candidates-title", marker ? "Players" : "Add accounts");
+      text('label[for="role-search"]', marker ? "Search players" : "Search accounts");
+      addTag.textContent = `Add ${marker}`;
+      removeTag.textContent = `Remove ${marker}`;
+      if (marker) updateSelection();
+    }
+
+    selectPage.onclick = () => {
+      $$("[data-tag-player]", candidates).forEach((box) => selected.add(Number(box.value)));
+      updateSelection();
+    };
+    clearSelection.onclick = () => {
+      selected.clear();
+      updateSelection();
+    };
+    async function saveTags(enabled) {
+      const marker = tag();
+      saving = role.disabled = query.disabled = candidates.inert = true;
+      updateSelection();
+      try {
+        const { changed } = await APP.api("admin/players/markers", {
+          marker, players: [...selected], enabled,
+        }, "PATCH");
+        selected.clear();
+        await Promise.all([loadRoles(), people()]);
+        const players = UI.count(changed, "player");
+        status.textContent = !changed ? "No tags changed." : enabled
+          ? `Added ${marker} to ${players}.` : `Removed ${marker} from ${players}.`;
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        saving = role.disabled = query.disabled = candidates.inert = false;
+        updateSelection();
+        query.focus();
+      }
+    }
+    addTag.onclick = () => saveTags(true);
+    removeTag.onclick = () => saveTags(false);
+
     const renderAccounts = (target, rows, add) => {
       target.innerHTML = rows.length ? rows.map((account) =>
         `<article class="flair-item"><div><b>${esc(account.name)}</b><p>@${esc(account.handle)}</p></div>${button(add ? "Add" : "Remove", "role-change", `data-account="${account.account_id}" aria-label="${add ? "Add" : "Remove"} ${esc(account.name)}"`)}</article>`,
@@ -75,12 +151,17 @@ APP.run(async () => {
     };
     loadRoles = async (offset = 0) => {
       const current = ++request;
-      const params = new URLSearchParams({ game: role.value, q: query.value, offset });
+      const marker = tag();
+      const params = new URLSearchParams({ q: query.value, offset });
+      if (!marker) params.set("game", role.value);
       try {
-        const result = await APP.api("admin/roles?" + params);
+        const result = await APP.api((marker ? "admin/people?" : "admin/roles?") + params);
         if (current !== request) return;
-        renderAccounts(members, result.members, false);
-        renderAccounts(candidates, result.rows, true);
+        if (marker) renderTagPlayers(result.rows, marker);
+        else {
+          renderAccounts(members, result.members, false);
+          renderAccounts(candidates, result.rows, true);
+        }
         if (result.total > result.limit || offset) UI.pager(candidates, result, loadRoles);
       } catch (error) {
         if (current === request) status.textContent = error.message;
@@ -91,6 +172,8 @@ APP.run(async () => {
       status.textContent = "";
       members.replaceChildren();
       candidates.replaceChildren();
+      selected.clear();
+      showRoleControls();
       loadRoles();
     };
     query.oninput = () => {
@@ -98,6 +181,7 @@ APP.run(async () => {
       request++;
       timer = setTimeout(() => loadRoles(), 200);
     };
+    showRoleControls();
   } else rolePanel.remove();
   $("#admin-games-body").innerHTML = games
     .map(
@@ -235,7 +319,7 @@ APP.run(async () => {
         p.profile.markers = result.markers;
         message.textContent = "Player markers saved.";
         UI.toast(message.textContent);
-        await people();
+        await Promise.all([people(), loadRoles()]);
       } catch (error) {
         message.textContent = error.message;
       } finally {
