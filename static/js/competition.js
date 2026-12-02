@@ -586,8 +586,9 @@ APP.run(async () => {
     const calendarMarkup = !calendar ? "" : `<section class="panel"><div class="panel-head"><h2>League calendar</h2></div><div class="panel-body">
       <p class="hint">Deadlines are 11:59 PM Eastern on the final day.</p>
       <div class="table-wrap"><table><thead><tr><th>Round</th><th>Opens</th><th>Due</th></tr></thead><tbody>${calendar.weeks.map((week) =>
-        `<tr><th scope="row">${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
-      <tr><th scope="row">Makeups and seed lock</th><td>${esc(leagueDate(calendar.makeups))}</td><td>${esc(leagueDate(calendar.seedLock - 1))}</td></tr>
+        `<tr><th scope="row">Week ${week.week} · ${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
+      ${calendar.weeks.some((week) => week.kind === "makeup") ? "" : `<tr><th scope="row">Makeups</th><td>${esc(leagueDate(calendar.makeups))}</td><td>${esc(leagueDate(calendar.makeupCloses - 1))}</td></tr>`}
+      <tr><th scope="row">Seed-lock deadline</th><td colspan="2">${esc(leagueDate(calendar.seedLock - 1))}</td></tr>
       <tr><th scope="row">Playoff day</th><td colspan="2">${esc(leagueDate(calendar.playoffs.opens))}</td></tr></tbody></table></div>
       ${calendar.qualificationShortfall ? '<p class="notice-strip">There are too few eligible teams to fill the configured playoff slots.</p>' : ""}
       ${attendanceMarkup}${c.state === "active" && c.canManage ? button(c.settings.useRainDate ? "Restore playoff date" : "Use rain date", "rain-date") : ""}</div></section>`;

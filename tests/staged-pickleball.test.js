@@ -6,7 +6,7 @@ import { register, passwordHash } from "../server/auth.js";
 import { advanceStagedLeagues, getCompetition, serializeCompetition } from "../server/competitions.js";
 import { submit, accept, forfeit } from "../server/matches.js";
 import { rankTable } from "../server/competition-table.js";
-import { stagedSchedule, pairSwissTeams, validateStagedLayout } from "../server/staged-pickleball.js";
+import { stagedSchedule, pairSwissTeams, validateStagedLayout, stagedCalendar, stagedFixtureWindow } from "../server/staged-pickleball.js";
 import { calendarWeeks, easternMidnight, STAGED_LEAGUE, UVA_CALENDAR } from "../static/js/league-calendar.js";
 
 const layoutFor = (size, options = {}) => ({
@@ -64,7 +64,37 @@ test("the editable calendar preserves the UVA cutoffs, rotation and regular-seas
   assert.equal(standings[0].entry, 2);
 });
 
-test("the league releases both Swiss rounds and produces nine conference playoff matches", async (t) => {
+test("eight teams get one matchup per active week and a separate Week 9 makeup window", () => {
+  const layout = layoutFor(2);
+  layout.games.conference = 6;
+  layout.divisionQualifiers = 1;
+  validateStagedLayout(layout);
+  const c = { settings: { conferenceLayout: layout } };
+  const calendar = stagedCalendar(c);
+  assert.deepEqual(calendar.weeks.map(({ kind }) => kind), [
+    "division", "crossover", "crossover", "crossover", "swiss", "crossover", "crossover",
+    "crossover", "makeup", "division", "swiss",
+  ]);
+  const afterSpringBreak = calendar.weeks.slice(5);
+  assert(afterSpringBreak.slice(1).every((week, index) => week.opens === afterSpringBreak[index].closes));
+  assert.equal(calendar.makeups, easternMidnight("2027-04-05"));
+  assert.equal(calendar.makeupCloses, easternMidnight("2027-04-12"));
+  const fixtures = stagedSchedule(layout);
+  assert.equal(fixtures.length, 40);
+  for (const { week, kind } of calendar.weeks) {
+    const round = fixtures.filter((fixture) => fixture.round === week);
+    assert.equal(round.length, kind === "makeup" ? 0 : 4);
+    if (kind === "crossover") assert.equal(new Set(round.flatMap(({ a, b }) => [a, b])).size, 8);
+  }
+  const opponents = fixtures.filter(({ a, b }) => [a, b].includes(1)).map(({ a, b }) => a === 1 ? b : a);
+  assert.deepEqual(opponents.sort(), [2, 2, 3, 3, 3, 4, 4, 4]);
+  const moved = { stage: "league", round: 6, scheduled: calendar.makeups };
+  assert.deepEqual(stagedFixtureWindow(c, moved), { opens: calendar.makeups, closes: calendar.makeupCloses });
+  assert.equal(stagedFixtureWindow(c, { ...moved, round: 10 }).week, 10);
+  assert.equal(stagedFixtureWindow(c, { ...moved, scheduled: calendar.makeupCloses }).week, 6);
+});
+
+test("the eight-team league releases both Swiss rounds and produces five conference playoff matches", async (t) => {
   const weeks = calendarWeeks(UVA_CALENDAR);
   t.mock.timers.enable({ apis: ["Date"], now: weeks[0].opens - 3600000 });
   const app = await createApp({ database: ":memory:" });
@@ -91,7 +121,7 @@ test("the league releases both Swiss rounds and produces nine conference playoff
   };
   const league = await api("POST", "competitions", {
     name: "UVA schedule test", game: "pickleball", format: "doubles", kind: "league",
-    entries: Array.from({ length: 16 }, (_, index) => playerIds.slice(index * 2, index * 2 + 2)),
+    entries: Array.from({ length: 8 }, (_, index) => playerIds.slice(index * 2, index * 2 + 2)),
   });
   const path = "competitions/" + league.id;
   const base = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -107,6 +137,7 @@ test("the league releases both Swiss rounds and produces nine conference playoff
     const dialog = page.getByRole("dialog", { name: "Conferences and schedule" });
     await dialog.getByLabel("Schedule", { exact: true }).selectOption(STAGED_LEAGUE);
     assert.equal(await dialog.getByLabel("Other conference", { exact: true }).inputValue(), "2");
+    assert.equal(await dialog.getByLabel("Other divisions in conference", { exact: true }).inputValue(), "6");
     await dialog.getByRole("button", { name: "Add conference", exact: true }).click();
     await dialog.getByLabel("Conference 3", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "Remove last conference" }).click();
@@ -117,15 +148,18 @@ test("the league releases both Swiss rounds and produces nine conference playoff
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.getByRole("heading", { name: "League calendar" }).waitFor();
+    await page.getByRole("rowheader", { name: "Week 9 · Makeup week" }).waitFor();
   } finally {
     await browser.close();
   }
   let c = await api("POST", path + "/draw", {});
-  assert.equal(c.fixtures.length, 96);
-  assert.equal(c.fixtures.filter((match) => match.status === "unreleased").length, 16);
+  assert.equal(c.fixtures.length, 40);
+  assert.equal(c.fixtures.filter((match) => match.status === "unreleased").length, 8);
   assert.equal(c.settings.bestOf, 1);
   assert.deepEqual(c.settings.tieBreaks, ["pct", "points_difference", "points_for"]);
   const opening = c.fixtures.find((match) => match.status === "ready");
+  const postponement = c.fixtures.find((match) => match.round === 6);
+  await api("PATCH", "fixtures/" + postponement.id + "/schedule", { scheduled: weeks[8].opens + 3600000 });
   assert.throws(() => submit(db, "pickleball", { fixture: opening.id, score: { games: [{ a: 11, b: 3 }] } }, owner), /scheduled window/);
   const details = () => serializeCompetition(db, getCompetition(db, c.id));
   const clearTies = () => {
@@ -146,7 +180,8 @@ test("the league releases both Swiss rounds and produces nine conference playoff
   for (const week of weeks) {
     t.mock.timers.setTime(week.opens + 3600000);
     clearTies();
-    const fixtures = details().fixtures.filter((fixture) => fixture.round === week.week);
+    const fixtures = details().fixtures.filter((fixture) =>
+      fixture.id === postponement.id ? week.kind === "makeup" : fixture.round === week.week);
     assert(fixtures.every((fixture) => fixture.status === "ready"), week.label);
     for (const fixture of fixtures) {
       if (fixture.id === opening.id) {
@@ -162,9 +197,9 @@ test("the league releases both Swiss rounds and produces nine conference playoff
   clearTies();
   c = details();
   const swiss = c.fixtures.filter((f) => f.stage === "league" && weeks[f.round - 1].kind === "swiss");
-  assert.equal(new Set(swiss.map(({ a, b }) => a + "/" + b)).size, 16);
+  assert.equal(new Set(swiss.map(({ a, b }) => a + "/" + b)).size, 8);
   const playoff = c.fixtures.filter((f) => f.stage !== "league");
-  assert.equal(playoff.length, 9);
+  assert.equal(playoff.length, 5);
   auth = await signIn();
   await api("PATCH", path + "/playoff-attendance", { attending: true });
   assert.equal(details().settings.playoffAttendance[1], true);
@@ -172,13 +207,12 @@ test("the league releases both Swiss rounds and produces nine conference playoff
   assert.equal(details().leagueCalendar.playoffs.opens, easternMidnight(UVA_CALENDAR.rainDay));
   await api("PATCH", path + "/playoff-day", { rain: false });
   for (const [index, seeds] of c.settings.publishedPlayoffSeeds.entries()) {
-    assert.equal(seeds.length, 5);
-    assert.equal(new Set(seeds).size, 5);
+    assert.equal(seeds.length, 3);
+    assert.equal(new Set(seeds).size, 3);
     const playIn = playoff.find((fixture) => fixture.round === 1 && fixture.label.startsWith(c.settings.conferenceLayout.conferences[index].name));
-    assert.deepEqual([playIn.a, playIn.b], seeds.slice(3));
-    const round2 = playoff.filter((fixture) => fixture.round === 2 && fixture.label.startsWith(c.settings.conferenceLayout.conferences[index].name));
-    assert.equal(round2.find((fixture) => fixture.source_b).a, seeds[0]);
-    assert.deepEqual([round2.find((fixture) => !fixture.source_b).a, round2.find((fixture) => !fixture.source_b).b], seeds.slice(1, 3));
+    assert.deepEqual([playIn.a, playIn.b], seeds.slice(1));
+    const conferenceFinal = playoff.find((fixture) => fixture.round === 2 && fixture.label.startsWith(c.settings.conferenceLayout.conferences[index].name));
+    assert.equal(conferenceFinal.a, seeds[0]);
   }
   t.mock.timers.setTime(easternMidnight(UVA_CALENDAR.playoffDay) + 3600000);
   for (const fixture of playoff) assert.equal(fixture.bestOf, 1);

@@ -49,8 +49,9 @@ export function configureConferences(c, reload) {
     assignments + '</tbody></table></div>' +
     '<details data-standard><summary>Manual crossover fixtures</summary><p>Reserve an opponent and round. The scheduler fills the remaining quota.</p><div data-crossovers></div><button class="btn btn-outline" type="button" data-add-game>Add fixture</button></details>' +
     '<details data-staged open><summary>Game weeks and playoffs</summary><p class="hint">Dates use Eastern time. The final day ends at 11:59 PM.</p><div data-game-weeks></div><button class="btn btn-outline btn-sm" type="button" data-add-week>Add game week</button><div class="form-grid">' +
-    [["Makeups open", "makeupStart"], ["Seed-lock deadline", "seedLock"], ["Playoff day", "playoffDay"], ["Rain date", "rainDay"]]
+    [["Seed-lock deadline", "seedLock"], ["Playoff day", "playoffDay"], ["Rain date", "rainDay"]]
       .map(([label, key]) => field(label, key, calendar[key], "date", "required")).join("") +
+    '<div data-legacy-makeup>' + field("Makeups open after the last game week", "makeupStart", calendar.makeupStart ?? "", "date", "required") + '</div>' +
     select("Swiss pairing order", "swissOrder", [["standings", "Standings"], ["elo", "Average doubles Elo"]], calendar.swissOrder) +
     select("Playoffs", "playoffMode", [["conference", "Conference playoffs, then championship"], ["combined", "Combined playoff bracket"]], calendar.playoffMode) +
     '</div></details>' +
@@ -119,8 +120,12 @@ export function configureConferences(c, reload) {
   const mode = dialog.querySelector("[name=staged-format]");
   if (mode && !wasStaged) mode.addEventListener("change", () => {
     if (mode.value === STAGED_LEAGUE && !mode.dataset.defaultsApplied) {
-      const size = Math.max(3, Math.floor(entries.length / 4));
-      for (const [key, value] of Object.entries({ division: 2 * (size - 1), conference: size, cross: 2, wildcards: 1 }))
+      const size = Math.max(2, Math.floor(entries.length / 4));
+      const qualifiers = size === 2 ? 1 : 2;
+      const crossoverWeeks = calendar.weeks.filter((week) => week.kind === "crossover").length;
+      for (const [key, value] of Object.entries({
+        division: 2 * (size - 1), conference: crossoverWeeks, cross: 2, wildcards: 1, divisionQualifiers: qualifiers,
+      }))
         dialog.querySelector(`[name="${key}"]`).value = value;
       mode.dataset.defaultsApplied = "true";
     }
@@ -132,6 +137,7 @@ export function configureConferences(c, reload) {
       section.hidden = section.hasAttribute("data-staged") !== staged;
       section.querySelectorAll("input,select,button").forEach((control) => { control.disabled = section.hidden; });
     }
+    updateMakeups();
   }
   mode?.addEventListener("change", updateMode);
 
@@ -159,18 +165,28 @@ export function configureConferences(c, reload) {
     refreshConferenceOptions();
   };
 
+  const weekList = dialog.querySelector("[data-game-weeks]");
+  function updateMakeups() {
+    const field = dialog.querySelector("[data-legacy-makeup]");
+    field.hidden = [...weekList.querySelectorAll("[data-kind]")].some((select) => select.value === "makeup");
+    field.querySelector("input").disabled = field.hidden || mode?.value !== STAGED_LEAGUE;
+  }
+  weekList.addEventListener("change", updateMakeups);
   function addWeek(week = {}) {
     const id = crypto.randomUUID();
     const row = document.createElement("div");
     row.className = "form-grid";
     row.dataset.gameWeek = "";
-    row.innerHTML = select("Week type", "kind-" + id, [["division", "Division play"], ["crossover", "Conference crossover"], ["swiss", "Swiss"]], week.kind) +
+    row.innerHTML = select("Week type", "kind-" + id, [["division", "Division play"], ["crossover", "Conference crossover"], ["swiss", "Swiss"], ["makeup", "Makeup week"]], week.kind) +
       field("First day", "start-" + id, week.start ?? "", "date", "required") +
       field("Last day", "end-" + id, week.end ?? "", "date", "required") +
       '<button class="btn btn-ghost" type="button">Remove week</button>';
     for (const key of ["kind", "start", "end"]) row.querySelector(`[name="${key}-${id}"]`).setAttribute(`data-${key}`, "");
-    row.querySelector("button").onclick = () => row.remove();
-    dialog.querySelector("[data-game-weeks]").append(row);
+    row.querySelector("button").onclick = () => {
+      row.remove();
+      updateMakeups();
+    };
+    weekList.append(row);
   }
   calendar.weeks.forEach(addWeek);
   dialog.querySelector("[data-add-week]").onclick = () => addWeek();

@@ -10,15 +10,21 @@ export function validateStagedLayout(layout) {
   const { calendar, conferences, games } = layout;
   assert(calendar && Array.isArray(calendar.weeks) && calendar.weeks.length && calendar.weeks.length <= 64,
     "Enter 1–64 game weeks.");
-  assert(calendar.weeks.every((week) => week && ["division", "crossover", "swiss"].includes(week.kind)),
+  assert(calendar.weeks.every((week) => week && ["division", "crossover", "swiss", "makeup"].includes(week.kind)),
     "Choose a schedule type for each week.");
   const weeks = calendarWeeks(calendar);
   assert(weeks.every((week, i) => week.opens < week.closes && (i === 0 || week.opens >= weeks[i - 1].closes)),
     "Game weeks need valid dates in order without overlaps.");
-  const makeup = easternMidnight(calendar.makeupStart), lock = easternMidnight(calendar.seedLock, true);
+  const makeupWeeks = weeks.filter((week) => week.kind === "makeup");
+  assert(makeupWeeks.length <= 1, "Choose one makeup week.");
+  const lock = easternMidnight(calendar.seedLock, true);
   const playoffs = easternMidnight(calendar.playoffDay), rain = easternMidnight(calendar.rainDay);
-  assert(weeks.at(-1).closes <= makeup && makeup < lock && lock <= playoffs && playoffs < rain,
-    "Set makeup, seed lock, playoff and rain dates after the earlier game weeks.");
+  assert(weeks.at(-1).closes <= lock && lock <= playoffs && playoffs < rain,
+    "Set the seed lock, playoff and rain dates after the game weeks.");
+  if (!makeupWeeks.length) {
+    const makeup = easternMidnight(calendar.makeupStart);
+    assert(weeks.at(-1).closes <= makeup && makeup < lock, "Set legacy makeups after the last game week and before the seed lock.");
+  }
   assert(["standings", "elo"].includes(calendar.swissOrder), "Choose how to rank teams for Swiss pairings.");
   assert(["conference", "combined"].includes(calendar.playoffMode), "Choose a playoff bracket format.");
   assert(!layout.playoffSeeds && !layout.crossovers.length,
@@ -68,7 +74,7 @@ export function stagedSchedule(layout) {
       const [a, b] = conference.divisions.map((division) => division.entries);
       const count = layout.games.conference;
       let fixtures;
-      if (conference.divisions.length === 2 && a.length === b.length && count <= a.length) {
+      if (conference.divisions.length === 2 && a.length === b.length) {
         fixtures = Array.from({ length: count }, (_, index) =>
           a.map((entry, seed) => ({ a: entry, b: b[(seed + index + 1) % b.length], round: index + 1 }))).flat();
       } else {
@@ -87,10 +93,14 @@ export function stagedSchedule(layout) {
 export function stagedCalendar(c) {
   const calendar = c.settings.conferenceLayout.calendar;
   const playoff = c.settings.useRainDate ? calendar.rainDay : calendar.playoffDay;
+  const weeks = calendarWeeks(calendar);
+  const makeup = weeks.find((week) => week.kind === "makeup");
+  const seedLock = easternMidnight(calendar.seedLock, true);
   return {
-    weeks: calendarWeeks(calendar),
-    makeups: easternMidnight(calendar.makeupStart),
-    seedLock: easternMidnight(calendar.seedLock, true),
+    weeks,
+    makeups: makeup?.opens ?? easternMidnight(calendar.makeupStart),
+    makeupCloses: makeup?.closes ?? seedLock,
+    seedLock,
     playoffs: { opens: easternMidnight(playoff), closes: easternMidnight(playoff, true) },
   };
 }
@@ -98,9 +108,14 @@ export function stagedCalendar(c) {
 export function stagedFixtureWindow(c, fixture) {
   const calendar = stagedCalendar(c);
   if (fixture.stage !== "league") return calendar.playoffs;
-  if (fixture.scheduled >= calendar.makeups && fixture.scheduled < calendar.seedLock)
-    return { opens: calendar.makeups, closes: calendar.seedLock };
-  return calendar.weeks[fixture.round - 1];
+  const week = calendar.weeks[fixture.round - 1];
+  if (isStagedMakeup(calendar, week, fixture.scheduled))
+    return { opens: calendar.makeups, closes: calendar.makeupCloses };
+  return week;
+}
+
+export function isStagedMakeup(calendar, week, time) {
+  return time != null && time >= week.closes && time >= calendar.makeups && time < calendar.makeupCloses;
 }
 
 // Minimum-cost bipartite matching. A forbidden edge is costlier than any feasible draw.

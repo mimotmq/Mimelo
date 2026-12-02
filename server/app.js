@@ -23,7 +23,7 @@ import { registerCatalogImages, catalogImage } from "./catalog-images.js";
 import { registerBadgeImport } from "./badge-import.js";
 import { deleteCompetition } from "./competition-deletion.js";
 import { replacePlayer, fixturePlayers, canRecordFixture } from "./competitions.js";
-import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow } from "./staged-pickleball.js";
+import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow, isStagedMakeup } from "./staged-pickleball.js";
 import { STAGED_LEAGUE, DEFAULT_STANDINGS } from "../static/js/league-calendar.js";
 import { competitionForecast } from "./competition-forecast.js";
 import { bracketPredictions, saveBracketPrediction, lockBracketPredictions } from "./bracket-predictions.js";
@@ -1868,7 +1868,7 @@ export async function createApp(options = {}) {
       const calendar = stagedCalendar(c);
       const window = f.stage === "league" ? calendar.weeks[f.round - 1] : calendar.playoffs;
       assert((time >= window.opens && time < window.closes) ||
-        (f.stage === "league" && time >= calendar.makeups && time < calendar.seedLock),
+        (f.stage === "league" && isStagedMakeup(calendar, window, time)),
       "Choose a time within the fixture's game week or the makeup window.");
     }
     db.prepare("UPDATE fixtures SET scheduled=? WHERE id=?").run(time, f.id);

@@ -5,13 +5,16 @@ export const UVA_CALENDAR = {
     { kind: "division", start: "2027-02-01", end: "2027-02-07" },
     { kind: "crossover", start: "2027-02-08", end: "2027-02-14" },
     { kind: "crossover", start: "2027-02-15", end: "2027-02-21" },
-    { kind: "swiss", start: "2027-02-22", end: "2027-02-28" },
-    { kind: "division", start: "2027-03-01", end: "2027-03-05" },
+    { kind: "crossover", start: "2027-02-22", end: "2027-02-28" },
+    { kind: "swiss", start: "2027-03-01", end: "2027-03-05" },
     { kind: "crossover", start: "2027-03-15", end: "2027-03-21" },
     { kind: "crossover", start: "2027-03-22", end: "2027-03-28" },
-    { kind: "swiss", start: "2027-04-05", end: "2027-04-11" },
+    { kind: "crossover", start: "2027-03-29", end: "2027-04-04" },
+    { kind: "makeup", start: "2027-04-05", end: "2027-04-11" },
+    { kind: "division", start: "2027-04-12", end: "2027-04-18" },
+    { kind: "swiss", start: "2027-04-19", end: "2027-04-23" },
   ],
-  makeupStart: "2027-04-12",
+  makeupStart: "2027-04-05",
   seedLock: "2027-04-23",
   playoffDay: "2027-04-25",
   rainDay: "2027-05-02",
@@ -33,7 +36,7 @@ export function calendarWeeks(calendar) {
   const counts = { division: 0, crossover: 0, swiss: 0 };
   const labels = { division: "Division play", crossover: "Conference crossover", swiss: "Swiss round" };
   return calendar.weeks.map(({ kind, start, end }, index) => ({
-    week: index + 1, kind, label: labels[kind] + " " + ++counts[kind],
+    week: index + 1, kind, label: kind === "makeup" ? "Makeup week" : labels[kind] + " " + ++counts[kind],
     opens: easternMidnight(start), closes: easternMidnight(end, true),
   }));
 }
