@@ -3,7 +3,6 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 export const games = [
   ["eafc27", "EA FC 27", "fc", "ea-fc-27.png"],
-  ["eafc26", "EA FC 26", "fc", "ea-fc-26.png"],
   ["tennis", "Tennis", "tennis", "tennis-logo.png"],
   ["tt", "Table tennis", "tt", "tt-logo.png"],
   ["smash", "Super Smash Bros.", "smash", "smash-logo.png"],

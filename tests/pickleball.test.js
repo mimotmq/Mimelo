@@ -243,7 +243,7 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   }
   await visit("/");
   assert.equal(await page.locator(".game-badge.live").count(), 0);
-  assert.equal(await page.locator(".game-card").count(), 6);
+  assert.equal(await page.locator(".game-card").count(), 5);
   assert.equal(
     await page.locator('.game-card[data-tone="pickleball"]').count(),
     1,

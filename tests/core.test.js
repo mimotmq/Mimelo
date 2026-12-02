@@ -180,10 +180,6 @@ test("FC overalls required for Elo; shootout win remains Elo draw", async (t) =>
     revision: 1,
   });
   assert(rated.ledger.find((x) => x.player_id === a.player_id).delta < 0);
-  assert.equal(
-    (await call(null, "GET", "/api/games/eafc26/rankings")).total,
-    0,
-  );
 });
 test("doubles one representative each, organizer acceptance, forfeits and dependency lock", async (t) => {
   const { call, users, db } = await harness(t);

@@ -115,7 +115,7 @@ test("global profiles show real game records, nationalities use flags, and admin
           arrows: card.querySelectorAll(".game-card-cta svg").length,
         })),
       );
-    assert.equal(geometry.length, 6);
+    assert.equal(geometry.length, 5);
     for (const card of geometry) {
       assert(Math.abs(card.width - geometry[0].width) <= 1);
       assert(Math.abs(card.height - geometry[0].height) <= 1);
@@ -243,7 +243,7 @@ test("global profiles show real game records, nationalities use flags, and admin
       await fits();
     }
   }
-  const fcRankings = /\/api\/games\/eafc26\/rankings\?/;
+  const fcRankings = /\/api\/games\/eafc27\/rankings\?/;
   await page.route(fcRankings, (route) => {
     const provisional = new URL(route.request().url()).searchParams.get("provisional");
     const rows = [{
@@ -264,12 +264,12 @@ test("global profiles show real game records, nationalities use flags, and admin
       });
     return route.fulfill({ json: { rows, total: rows.length, offset: 0, limit: 5 } });
   });
-  await visit("/game.html?game=eafc26");
+  await visit("/game.html?game=eafc27");
   const overview = page.locator("#overview-table");
   assert.match(await overview.innerText(), /Jordan Smith/);
   assert.doesNotMatch(await overview.innerText(), /Alex Morgan/);
   assert.doesNotMatch(await overview.innerText(), /\bUVA\b/);
-  await visit("/game.html?game=eafc26&view=rankings");
+  await visit("/game.html?game=eafc27&view=rankings");
   assert.match(await page.locator("#elo-body").innerText(), /Jordan Smith/);
   assert.doesNotMatch(await page.locator("#elo-body").innerText(), /\bUVA\b/);
   await page.getByRole("tab", { name: "Elo ratings" }).press("End");
@@ -291,18 +291,18 @@ test("global profiles show real game records, nationalities use flags, and admin
   }
   const clubs = [];
   for (const code of ["BLU", "GLD", "GRN", "RED"]) {
-    await call("teams/eafc26", { name: `${code} Club`, code, overall: 80 });
-    clubs.push((await call(`teams/eafc26?q=${code}`, undefined, "GET")).rows[0].id);
+    await call("teams/eafc27", { name: `${code} Club`, code, overall: 80 });
+    clubs.push((await call(`teams/eafc27?q=${code}`, undefined, "GET")).rows[0].id);
   }
   for (const teamA of clubs) {
-    const match = await call("games/eafc26/matches", {
+    const match = await call("games/eafc27/matches", {
       format: "singles",
       sides: [[users[0].player_id], [users[1].player_id]],
       score: { a: 3, b: 1, teamA, teamB: clubs.find((id) => id !== teamA) },
     });
     await call(`matches/${match.id}/accept`, { revision: 1 });
   }
-  for (const [game, singular] of [["smash", "character"], ["eafc26", "club"]]) {
+  for (const [game, singular] of [["smash", "character"], ["eafc27", "club"]]) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await visit(`/player.html?player=${users[0].player_id}&game=${game}`);
     const position = () => page.locator(".player-recent-panel").evaluate((panel) => panel.getBoundingClientRect().top + scrollY);

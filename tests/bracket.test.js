@@ -22,7 +22,7 @@ async function setup(
     count = 5,
     elimination = "single",
     format = "singles",
-    game = "eafc26",
+    game = "eafc27",
     bestOf = 1,
     target,
     thirdPlace = false,
@@ -564,7 +564,7 @@ test("swiping a large mobile draw brings the chosen round's matches into view", 
     reducedMotion: "reduce",
   });
   await page.goto(
-    `http://127.0.0.1:${h.app.server.address().port}/competition.html?game=eafc26&id=${h.comp.id}`,
+    `http://127.0.0.1:${h.app.server.address().port}/competition.html?game=eafc27&id=${h.comp.id}`,
   );
   await page.locator(".bt-match").first().waitFor();
   assert.equal(await page.locator('[data-match-round="0"]').count(), 8);

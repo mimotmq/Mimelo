@@ -1,8 +1,8 @@
 # mimELo
 
-A public record book for one shared group, with independent EA FC 26, EA FC 27, tennis, table tennis, Smash, and pickleball records. This is a fresh implementation. It does not read or migrate the previous application's database, accounts, settings, or themes.
+A public record book for one shared group, with independent EA FC 27, tennis, table tennis, Smash, and pickleball records. This is a fresh implementation. It does not read or migrate the previous application's database, accounts, settings, or themes.
 
-The homepage gives all six games equal card space and a uniform “Open game” button. Game pages use compact mobile banners, direct view navigation, two-column statistics, wrapping player names, and rankings that fit phone screens. The homepage lists six games without “Live” badges. Pickleball supports singles and fixed doubles pairs, with separate ratings, competitions, and per-game score entry. Standard side-out scoring defaults to best of three games to 11; best of five to 11 and single games to 11, 15, or 21 are also available. Every game must end at the first score that reaches its target with a two-point lead, and no games may follow the match-winning game. These rules follow the [2026 USA Pickleball rulebook](https://usapickleball.org/docs/rules/USAP-Official-Rulebook.pdf?court=2026), sections 4 and 15.C.1; single games to 11 are available for recreational play. Rally scoring is not offered.
+The homepage gives all five games equal card space and a uniform “Open game” button. Game pages use compact mobile banners, direct view navigation, two-column statistics, wrapping player names, and rankings that fit phone screens. Pickleball supports singles and fixed doubles pairs, with separate ratings, competitions, and per-game score entry. Standard side-out scoring defaults to best of three games to 11; best of five to 11 and single games to 11, 15, or 21 are also available. Every game must end at the first score that reaches its target with a two-point lead, and no games may follow the match-winning game. These rules follow the [2026 USA Pickleball rulebook](https://usapickleball.org/docs/rules/USAP-Official-Rulebook.pdf?court=2026), sections 4 and 15.C.1; single games to 11 are available for recreational play. Rally scoring is not offered.
 
 The homepage's Recently played panel shows the latest five accepted results across every game, ordered by played time (or submission time when no played time is supplied). Its horizontal broadcast ticker continuously loops through results, pauses on hover or keyboard focus, offers a pause/resume control, and stays still for reduced-motion preferences. Each rectangular segment reuses the game overview scorecard: football club crests, Smash fighter icons and stocks for every game, and tennis/table-tennis set scores. The strip spans the page width with square corners and no gaps between results. Game names stay in the upper left, large faint game logos sit directly behind the scores, and subtle alternating hues distinguish consecutive results. Player counts convey singles/doubles without an extra label. Each result links to its game and match details.
 
@@ -128,9 +128,9 @@ code,name,overall,nation,league,gender
 
 ## Team badges, Smash stock icons, and stage photos
 
-Open **Admin → Games → Administer → Manage images** for EA FC 26, EA FC 27, or Smash.
+Open **Admin → Games → Administer → Manage images** for EA FC 27 or Smash.
 
-- **Team badges:** upload a badge once, then choose **Use existing badge** for other teams that share it (for example, Chelsea, Chelsea Women, and Chelsea All Time XI). Teams with the same code and gender automatically share the association across EA FC editions. Different codes or genders can be linked to the same saved badge. **Upload new badge** changes only the selected code/gender across editions; **Unlink badge** clears that association while retaining the badge in the library and on other teams.
+- **Team badges:** upload a badge once, then choose **Use existing badge** for other teams that share it (for example, Chelsea, Chelsea Women, and Chelsea All Time XI). Different codes or genders can be linked to the same saved badge. **Upload new badge** changes the selected code/gender; **Unlink badge** clears that association while retaining the badge in the library and on other teams.
 - **Character stock icons:** select this image type in Smash and upload beside the character's displayed ID. These are mimELo catalog IDs, not official fighter numbers.
 - **Stage photos:** select **Stage photos** in Smash and upload beside the stage's ID (for example, `battlefield`). The photo appears in each game's match details, including doubles/team matches.
 
@@ -153,7 +153,7 @@ code,name,gender,sofifa_id,url,file,badge_id
 MUN,Manchester United,men,14,https://cdn.sofifa.net/meta/team/14/240.png,sofifa-14.png,
 ```
 
-`code` and `gender` must match the current edition's catalog. Names are labels, not matching keys. URL/SoFIFA ID columns are download instructions for the helper; the server only imports files inside the ZIP and never fetches URLs. To share a new crest across confirmed teams, use the same `file` on their rows. To reuse an existing library badge (including for a women's team), copy its `badge_id` from the exported mapping onto that team's row. Saved badge IDs take priority over image files. The importer always preserves existing associations, including manually uploaded crests, and shared code/gender associations apply across editions. Individual image management remains available for replacing a crest.
+`code` and `gender` must match the EA FC catalog. Names are labels, not matching keys. URL/SoFIFA ID columns are download instructions for the helper; the server only imports files inside the ZIP and never fetches URLs. To share a new crest across confirmed teams, use the same `file` on their rows. To reuse an existing library badge (including for a women's team), copy its `badge_id` from the exported mapping onto that team's row. Saved badge IDs take priority over image files. The importer always preserves existing associations, including manually uploaded crests. Individual image management remains available for replacing a crest.
 
 Preview does not save images or change associations. Apply imports only ready rows and reports skipped rows. Missing codes/files, invalid images, gender mismatches and duplicate target codes are reported. If the catalog changes after preview, a new preview is required. One source file creates one reusable library badge; repeated imports preserve existing associations. Limits: 25 MB ZIP, 5 MB per image, 100 MB expanded image data, 2,500 archive entries and 10,000 mapping rows. Split larger imports.
 
@@ -170,5 +170,7 @@ npm audit --omit=dev
 ```
 
 The backup command uses SQLite's online backup API. To restore, stop the server, point `MIMELO_DATABASE` at the restored SQLite file, restore photos, and restart. The Admin export is a public-record JSON export, not a complete account/database backup.
+
+On the first startup with an EA FC 26 book, Mimelo saves a recovery copy in a private `.before-eafc26-retirement-*` directory beside the database. It then moves missing clubs into EA FC 27 and removes the FC 26 edition and its records in one transaction. To inspect the previous edition from the recovery copy, use the pre-retirement release with a separate copy of the backup.
 
 Tests use memory or temporary databases and test accounts; they never seed the running application. Browser checks exercise all game views at 1440px/390px, real login/recording/approval/competition/account flows, and generate ignored screenshots under `artifacts/`. Core checks cover permissions, claims, chronological replay, sport rules, doubles, byes, qualification ties, dependency locks, imports, restarts, and backup restoration.

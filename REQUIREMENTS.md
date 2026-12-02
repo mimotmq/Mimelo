@@ -27,7 +27,7 @@ Status: interview in progress. This file distinguishes user decisions from imple
 - In-app notifications are required. Email notifications were specified as explicit opt-in, limited to a player's own matches; admins may receive alerts within their admin scope.
 - Latest instruction permits scrapping email features for now due to undecided hosting budget. Implementation decision communicated: defer outgoing email for the first release. Retain optional email as an account/login field and admin-provided claim/reset links.
 - Weekly digest was accepted as a separate optional subscription before email deferral. In-app digest delivery versus deferring the digest itself remains to be settled.
-- EA FC catalogs support both manual editing and CSV/spreadsheet import. Site admins manage both editions; game admins manage their assigned game's catalog.
+- The EA FC catalog supports manual editing and CSV/spreadsheet import by site admins and EA FC game admins.
 - User explicitly removed the theme editor. Appearance is changed only through code. Preserve source HTML equality while removing access to the editor at runtime; do not implement persisted theme editing or inherit prior themes.
 - Players may edit their own flairs. Tennis tier is unnecessary and must be removed.
 - New games require a code change. Remove the runtime Add game section/action while preserving the original HTML source.
@@ -68,9 +68,8 @@ Status: interview in progress. This file distinguishes user decisions from imple
 ## Persistent game records
 
 - There are no seasons, season resets, or season transitions. Each game maintains continuous Elo and records.
-- EA FC 26 and EA FC 27 are independent games. Player ability and Elo must not carry across editions. Maintain separate team catalogs and allow game-specific rules.
+- EA FC 27 is the active football record book. When retiring an edition, carry forward clubs absent from the active catalog and remove the retired edition’s results, ratings, and competitions.
 - Preserve the original template HTML in `design-reference/`. Adapt live page labels and controls to reflect continuous game records. Do not introduce a season model because the mockup contains season terminology.
-- EA FC 26 and 27 use the same application scoring and Elo rules. Their team overalls, player ratings, and records remain independent.
 
 ## Competition creation and participation
 

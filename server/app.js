@@ -22,6 +22,7 @@ import { ESTABLISHED_MATCHES, ratedRating, ratingProgress } from "./ratings.js";
 import { registerCatalogImages, catalogImage } from "./catalog-images.js";
 import { registerBadgeImport } from "./badge-import.js";
 import { deleteCompetition } from "./competition-deletion.js";
+import { retireEafc26 } from "./retire-eafc26.js";
 import { replacePlayer, fixturePlayers, canRecordFixture } from "./competitions.js";
 import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow, isStagedMakeup } from "./staged-pickleball.js";
 import { STAGED_LEAGUE, DEFAULT_STANDINGS } from "../static/js/league-calendar.js";
@@ -106,6 +107,7 @@ export async function createApp(options = {}) {
         process.env.MIMELO_DATABASE ||
         join(root, ".runtime/book.sqlite"),
     );
+  retireEafc26(db);
   upgradeRatings(db);
   const uploads = options.uploads || join(root, ".runtime/uploads");
   mkdirSync(uploads, { recursive: true });
@@ -128,6 +130,13 @@ export async function createApp(options = {}) {
     limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   });
   app.addHook("onRequest", async (req, reply) => {
+    if (["GET", "HEAD"].includes(req.method) && req.query?.game === "eafc26") {
+      const path = req.url.split("?")[0];
+      if (path === "/game.html" || path === "/competition.html")
+        return reply.redirect("/game.html?game=eafc27", 301);
+      if (path === "/player.html" && typeof req.query.player === "string")
+        return reply.redirect("/player.html?" + new URLSearchParams({ player: req.query.player, game: "eafc27" }), 301);
+    }
     reply
       .header("X-Content-Type-Options", "nosniff")
       .header("Referrer-Policy", "same-origin")

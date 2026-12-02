@@ -46,7 +46,7 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   t.after(() => browser.close());
   const initial = await browser.newPage({ javaScriptEnabled: false });
   await initial.goto(base);
-  assert.equal(await initial.locator("main .games-grid .game-card").count(), 6);
+  assert.equal(await initial.locator("main .games-grid .game-card").count(), 5);
   assert.equal(await initial.locator("main .last-approved-band").count(), 1);
   await initial.close();
   const page = await browser.newPage({
@@ -66,12 +66,8 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
     await page.locator(".recent-results-empty").innerText(),
     /No accepted results/,
   );
-  for (const game of ["eafc27", "eafc26"])
-    for (const [code, name] of [
-      ["AAA", "Alpha"],
-      ["BBB", "Beta"],
-    ])
-      await call("POST", "/api/teams/" + game, { code, name, overall: 80 });
+  for (const [code, name] of [["AAA", "Alpha"], ["BBB", "Beta"]])
+    await call("POST", "/api/teams/eafc27", { code, name, overall: 80 });
   for (const code of ["AAA", "BBB"]) {
     const badge = app.db
       .prepare("INSERT INTO team_badges(name,image,updated) VALUES(?,?,?)")
@@ -82,15 +78,15 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
       )
       .run(code, "men", badge.lastInsertRowid);
   }
-  async function result(game, accepted = true) {
+  async function result(game, accepted = true, extraTime = false) {
     let score;
     if (game.startsWith("eafc")) {
       const teams = (await call("GET", "/api/teams/" + game)).rows;
-      score = { a: 2, b: 1, teamA: teams[0].id, teamB: teams[1].id, ...(game === "eafc26" ? { aet: true } : {}) };
+      score = { a: 2, b: 1, teamA: teams[0].id, teamB: teams[1].id, ...(extraTime ? { aet: true } : {}) };
     } else
       score = {
         bestOf: 1,
-        ...(game === "tt" ? { target: 11 } : {}),
+        ...(["tt", "pickleball"].includes(game) ? { target: 11 } : {}),
         games: [
           {
             a: game === "smash" ? 3 : game === "tennis" ? 6 : 11,
@@ -117,9 +113,9 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
       await call("POST", `/api/matches/${match.id}/accept`, { revision: 1 });
     return match;
   }
-  const older = await result("eafc27");
+  const older = await result("eafc27", true, true);
   const latest = [];
-  for (const game of ["eafc27", "eafc26", "smash", "tennis", "tt"])
+  for (const game of ["eafc27", "pickleball", "smash", "tennis", "tt"])
     latest.push(await result(game));
   const submitted = await result("smash", false);
   const voided = await result("tt");
@@ -265,7 +261,7 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
     assert(
       !/\b(Singles|Doubles)\b/.test(await panel.innerText()),
     );
-    const football = originals.locator('[data-game="eafc26"]');
+    const football = originals.locator('[data-game="eafc27"]');
     assert.equal(
       await football.locator(".fc-scoreline .catalog-stock-icon").count(),
       2,

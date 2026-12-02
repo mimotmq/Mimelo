@@ -1203,7 +1203,6 @@
         smash: "smash",
         pickleball: "pickleball",
       }[g.kind];
-      if (g.slug === "eafc26") document.body.dataset.gameVariant = "eafc26";
     }
     text("[data-game-label]", g.name);
     const switcherMenu = $(".switcher-menu");

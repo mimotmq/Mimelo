@@ -472,7 +472,7 @@ APP.run(async () => {
     };
     if (["fc", "smash"].includes(g.kind)) {
       const images = document.createElement("section");
-      images.innerHTML = `<hr><h3>Match images</h3><p class="sub">${g.kind === "fc" ? "Upload a badge once and reuse it for any team. Matching team codes and genders share their badge across EA FC editions." : "Upload character stock icons by character ID and stage photos by stage ID. Stage photos also apply to team matches."}</p><div class="form-actions">${button("Manage images", "manage-images")}</div>`;
+      images.innerHTML = `<hr><h3>Match images</h3><p class="sub">${g.kind === "fc" ? "Upload a badge once and reuse it for any club in the catalog." : "Upload character stock icons by character ID and stage photos by stage ID. Stage photos also apply to team matches."}</p><div class="form-actions">${button("Manage images", "manage-images")}</div>`;
       $("#weight-form", d).after(images);
       $("[data-action=manage-images]", images).onclick = () => manageImages(g);
     }
@@ -670,7 +670,7 @@ APP.run(async () => {
     const base = `games/${g.slug}/badge-import`,
       d = UI.dialog(
         g.name + " bulk crest import",
-        `<p>Import crests for this edition. Matching codes and genders share their badges across EA FC editions. Existing badges are always kept.</p>
+        `<p>Import crests into the EA FC catalog. Existing badge assignments are kept.</p>
         <ol><li><a class="btn btn-outline btn-sm" href="/api/${base}/template" download>Download team mapping CSV</a></li>
         <li><a class="btn btn-outline btn-sm" href="/api/${base}/helper" download>Download browser helper</a> Unzip it, open <code>chrome://extensions</code> or <code>edge://extensions</code>, enable Developer mode, then choose <b>Load unpacked</b> and select the helper folder.</li>
         <li>Open the helper from your browser's extension menu. Load the mapping, enter SoFIFA image IDs or URLs, and download a crest ZIP. Name suggestions from open SoFIFA pages need confirmation. You can also add images already downloaded. Browser access is required; downloads may still be blocked by SoFIFA.</li>
@@ -786,7 +786,7 @@ APP.run(async () => {
                 );
                 await saved();
                 d.close();
-                UI.toast("Badge linked across EA FC editions.");
+                UI.toast("Badge linked.");
               } catch (e) {
                 $(".hint", d).textContent = e.message;
                 controls.forEach((c) => (c.disabled = false));

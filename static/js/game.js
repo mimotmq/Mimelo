@@ -58,7 +58,6 @@ APP.run(async () => {
     "Accept results and review Elo as separate steps. Only relevant admins can check off ratings.",
   );
   text("#review-title", "Result & Elo review");
-  if ($("#game-banner")) $("#game-banner").hidden = true;
   $$("a.side-link")
     .filter((a) => /settings/i.test(a.textContent))
     .forEach((a) => {

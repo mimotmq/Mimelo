@@ -45,7 +45,7 @@ Each result has a revision number. Participant confirmations, acceptance, and El
 - Player identity: stable ID, display name, optional linked account, profile/flairs. Fill-ins are first-class identities shared across games.
 - Account: stable ID, unique handle, optional email, password hash, sessions, account-change requests. Accounts and player identities are distinct so claiming a fill-in preserves references.
 - Roles: site-admin and game-scoped admin assignments. Competition organizer is a separate relationship.
-- Games: five code-defined books; scoring families for EA FC, tennis, table tennis, and Smash. EA FC 26 and 27 share scoring code but not catalogs, rating pools, or records.
+- Games: five code-defined books for EA FC 27, tennis, table tennis, Smash, and pickleball.
 - Team catalogs: game-scoped team IDs, names and numeric overall values, with atomic import validation, admin audit events, and rated-match strength snapshots.
 - Competitions: game, organizer, singles/doubles format, immutable-start rule snapshot, enrollment mode/deadline, lifecycle, ordered standings tiebreak rules.
 - Entrants: individual player or fixed doubles pair, registration status, seed and withdrawal state.
@@ -77,7 +77,7 @@ There is no season entity, runtime theme configuration, or user-created game/sco
 5. A missing EA FC overall allows accepted results/progression, blocks rating checkoff, and alerts admins. Supplying the value allows explicit checkoff and correct replay.
 6. A downstream submission races an upstream correction: the transaction permits only a consistent outcome and never rewrites a depended-on result.
 7. Organizer-declared forfeit advances the competition without changing Elo.
-8. Singles/doubles and FC 26/27 records remain independent under submissions, checkoffs, corrections and rebuilds.
+8. Singles and doubles records remain independent under submissions, checkoffs, corrections and rebuilds.
 9. Original HTML hashes match. All supplied screens are inspected at desktop/mobile sizes, with only documented user-requested runtime changes.
 10. Empty initial database contains no template demonstration players/results and no imported data from the previous application.
 

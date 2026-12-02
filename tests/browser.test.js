@@ -165,7 +165,7 @@ test("template screens and live workflows at desktop and mobile widths", async (
       await visit(path);
       await noOverflow();
     }
-    for (const game of ["eafc27", "eafc26", "tennis", "tt", "smash"]) {
+    for (const game of ["eafc27", "tennis", "tt", "smash"]) {
       await visit("/game.html?game=" + game);
       await noOverflow();
       await page.screenshot({
@@ -710,7 +710,6 @@ test("game banners adapt to the view and dark mode shares neutral surfaces", asy
       await page.setViewportSize({ width, height: 1000 });
       for (const game of [
         "eafc27",
-        "eafc26",
         "smash",
         "tennis",
         "tt",

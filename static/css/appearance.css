@@ -202,10 +202,6 @@ img.directory-avatar {
     --accent: #70c59a;
     --accent-hover: #8cd4af;
   }
-  :root body[data-game="eafc"][data-game-variant="eafc26"] {
-    --accent: #88ade8;
-    --accent-hover: #a5c2ef;
-  }
   :root body[data-game="smash"] {
     --accent: #e58da2;
     --accent-hover: #efa8b9;

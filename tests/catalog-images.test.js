@@ -92,13 +92,8 @@ async function setup(t) {
     assert.equal(r.statusCode, status, r.body);
     return r.json();
   }
-  for (const game of ["eafc26", "eafc27"])
-    for (const code of ["AAA", "BBB"])
-      await call("POST", `/api/teams/${game}`, {
-        code,
-        name: "Team " + code,
-        overall: 80,
-      });
+  for (const code of ["AAA", "BBB"])
+    await call("POST", "/api/teams/eafc27", { code, name: "Team " + code, overall: 80 });
   const teams = (await call("GET", "/api/teams/eafc27")).rows;
   const fc = await call("POST", "/api/games/eafc27/matches", {
     format: "singles",
@@ -155,15 +150,11 @@ async function badgeZip(mapping, files = {}) {
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-test("bulk crests preview without writes, preserve uploads, reuse women's crests, and share across editions", async (t) => {
+test("bulk crests preview without writes, preserve uploads, and reuse women's crests", async (t) => {
   const h = await setup(t);
   const manual = await h.upload("/api/games/eafc27/images/team/AAA");
-  for (const slug of ["eafc26", "eafc27"])
-    for (const [code, gender] of [
-      ["AAAW", "women"],
-      ["BBBW", "women"],
-    ])
-      await h.call("POST", "/api/teams/" + slug, { code, name: code, gender });
+  for (const code of ["AAAW", "BBBW"])
+    await h.call("POST", "/api/teams/eafc27", { code, name: code, gender: "women" });
   const original = h.app.db
     .prepare("SELECT COUNT(*) n FROM team_badges")
     .get().n;
@@ -200,8 +191,8 @@ UNKNOWN,Unknown,men,new.png,
   assert.equal(links[0].badge_id, links[1].badge_id);
   assert.equal(links[2].badge_id, links[3].badge_id);
   assert.notEqual(links[0].badge_id, links[2].badge_id);
-  for (const slug of ["eafc26", "eafc27"]) {
-    const catalog = await h.call("GET", `/api/games/${slug}/images?kind=team`);
+  {
+    const catalog = await h.call("GET", "/api/games/eafc27/images?kind=team");
     assert.equal(
       catalog.rows.find((r) => r.code === "AAA").image,
       manual.image,
@@ -223,7 +214,7 @@ UNKNOWN,Unknown,men,new.png,
   );
   await h.restart();
   assert.equal(
-    (await h.call("GET", "/api/games/eafc26/images?kind=team&q=AAAW")).rows[0]
+    (await h.call("GET", "/api/games/eafc27/images?kind=team&q=AAAW")).rows[0]
       .image,
     manual.image,
   );
@@ -275,7 +266,7 @@ test("bulk badge import validates archives and stale previews, and supports expl
   assert.equal(invalid.issues, 2);
   const zip = await badgeZip("code,file\nAAA,a.png\n", { "a.png": h.png });
   const preview = await h.upload(base + "preview", zip);
-  await h.upload("/api/games/eafc26/images/team/AAA");
+  await h.upload("/api/games/eafc27/images/team/AAA");
   await h.upload(base + "apply?preview=" + preview.preview, zip, 409);
   const badge = (await h.call("GET", "/api/team-badges")).rows[0];
   const reuseZip = await badgeZip(
@@ -539,11 +530,6 @@ test("catalog uploads validate permissions, persist associations, and enrich his
   const rows = await h.call("GET", "/api/games/eafc27/images?kind=team&q=AAA");
   assert.equal(rows.total, 1);
   assert.equal(rows.rows[0].image, badge.image);
-  assert.equal(
-    (await h.call("GET", "/api/games/eafc26/images?kind=team&q=AAA")).rows[0]
-      .image,
-    badge.image,
-  );
   await h.call("POST", "/api/teams/eafc27", {
     code: "AAA",
     name: "Renamed team",
@@ -592,32 +578,30 @@ test("badges can be reused across codes and genders without uploading again", as
   const catalog = async (game, code) =>
     (await h.call("GET", `/api/games/${game}/images?kind=team&q=${code}`))
       .rows[0];
-  assert.equal((await catalog("eafc26", "AAA")).image, image.image);
   // Different genders are independent until explicitly linked to the same badge.
-  await h.call("POST", "/api/teams/eafc26", {
-    code: "AAA",
+  await h.call("POST", "/api/teams/eafc27", {
+    code: "AAAW",
     name: "Team AAA Women",
     overall: 80,
     gender: "women",
   });
-  assert.equal((await catalog("eafc26", "AAA")).image, null);
+  assert.equal((await catalog("eafc27", "AAAW")).image, null);
   await h.call(
     "PATCH",
-    "/api/games/eafc26/images/team/AAA",
+    "/api/games/eafc27/images/team/AAAW",
     { badge_id },
     403,
     1,
   );
   await h.call(
     "PATCH",
-    "/api/games/eafc26/images/team/AAA",
+    "/api/games/eafc27/images/team/AAAW",
     { badge_id: 9999 },
     404,
   );
-  await h.call("PATCH", "/api/games/eafc26/images/team/AAA", { badge_id });
+  await h.call("PATCH", "/api/games/eafc27/images/team/AAAW", { badge_id });
   await h.call("PATCH", "/api/games/eafc27/images/team/BBB", { badge_id });
-  assert.equal((await catalog("eafc26", "AAA")).image, image.image);
-  assert.equal((await catalog("eafc26", "BBB")).image, image.image);
+  assert.equal((await catalog("eafc27", "AAAW")).image, image.image);
   assert.equal((await h.call("GET", "/api/team-badges")).total, 1);
   const match = await h.call("GET", "/api/matches/" + h.fc.id);
   assert.deepEqual(
@@ -625,19 +609,21 @@ test("badges can be reused across codes and genders without uploading again", as
     [image.image, image.image],
   );
   // Uploading a replacement reassigns this code/gender, not other variants.
-  const replacement = await h.upload("/api/games/eafc26/images/team/BBB");
+  const replacement = await h.upload("/api/games/eafc27/images/team/BBB");
   assert.equal((await catalog("eafc27", "BBB")).image, replacement.image);
-  assert.equal((await catalog("eafc26", "AAA")).image, image.image);
+  assert.equal((await catalog("eafc27", "AAAW")).image, image.image);
   await h.call("DELETE", "/api/games/eafc27/images/team/BBB", {});
-  assert.equal((await catalog("eafc26", "BBB")).image, null);
+  assert.equal((await catalog("eafc27", "BBB")).image, null);
   assert.equal((await catalog("eafc27", "AAA")).image, image.image);
   await h.restart();
-  assert.equal((await catalog("eafc26", "AAA")).image, image.image);
+  assert.equal((await catalog("eafc27", "AAAW")).image, image.image);
   assert.equal((await h.call("GET", "/api/team-badges")).total, 2);
 });
 
 test("legacy edition badges migrate into a reusable library without losing alternatives", async (t) => {
   const h = await setup(t);
+  h.app.db.prepare("INSERT INTO games SELECT 'eafc26','EA FC 26',kind,logo,weights FROM games WHERE slug='eafc27'").run();
+  await h.call("POST", "/api/teams/eafc26", { code: "AAA", name: "Old Team AAA", overall: 76 });
   await h.call("POST", "/api/teams/eafc26", {
     code: "BBB",
     name: "Team BBB Women",
@@ -656,12 +642,11 @@ test("legacy edition badges migrate into a reusable library without losing alter
   const catalog = async (game, code) =>
     (await h.call("GET", `/api/games/${game}/images?kind=team&q=${code}`))
       .rows[0];
-  assert.equal((await catalog("eafc26", "AAA")).image, "/uploads/new.webp");
   assert.equal((await catalog("eafc27", "AAA")).image, "/uploads/new.webp");
-  assert.equal((await catalog("eafc26", "BBB")).image, "/uploads/women.webp");
-  assert.equal((await catalog("eafc27", "BBB")).image, "/uploads/men.webp");
+  assert.equal((await catalog("eafc27", "BBB-26")).image, "/uploads/women.webp");
+  assert.equal((await h.call("GET", "/api/teams/eafc27?q=BBB")).rows.find((team) => team.code === "BBB").image, "/uploads/men.webp");
   assert.equal((await h.call("GET", "/api/team-badges")).total, 4);
-  await h.call("DELETE", "/api/games/eafc26/images/team/AAA", {});
+  await h.call("DELETE", "/api/games/eafc27/images/team/AAA", {});
   await h.restart();
   assert.equal((await catalog("eafc27", "AAA")).image, null);
   assert.equal((await h.call("GET", "/api/team-badges")).total, 4);
@@ -721,7 +706,7 @@ test("admins manage match images and players see badges, per-game stock icons, a
   );
   await page.locator(".catalog-image-row img").waitFor({ state: "detached" });
   await uploadFirst();
-  await manage("eafc26");
+  await manage("eafc27");
   assert.equal(await page.locator(".catalog-image-row img").count(), 1);
   await page.locator('[data-action="reuse-badge"]').nth(1).click();
   await page.locator("#badge-library [data-badge]").first().click();
