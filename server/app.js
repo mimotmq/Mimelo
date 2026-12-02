@@ -129,14 +129,9 @@ export async function createApp(options = {}) {
   await app.register(multipart, {
     limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   });
+  const gamePagePaths = new Set(["/game.html", "/competition.html", "/player.html"]);
+  const gameExists = db.prepare("SELECT 1 FROM games WHERE slug=?");
   app.addHook("onRequest", async (req, reply) => {
-    if (["GET", "HEAD"].includes(req.method) && req.query?.game === "eafc26") {
-      const path = req.url.split("?")[0];
-      if (path === "/game.html" || path === "/competition.html")
-        return reply.redirect("/game.html?game=eafc27", 301);
-      if (path === "/player.html" && typeof req.query.player === "string")
-        return reply.redirect("/player.html?" + new URLSearchParams({ player: req.query.player, game: "eafc27" }), 301);
-    }
     reply
       .header("X-Content-Type-Options", "nosniff")
       .header("Referrer-Policy", "same-origin")
@@ -145,6 +140,10 @@ export async function createApp(options = {}) {
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
+    const slug = req.query?.game;
+    if (typeof slug === "string" && slug && gamePagePaths.has(req.url.split("?")[0]) &&
+        !gameExists.get(slug))
+      return reply.code(404).type("text/plain").send("Game not found.");
     req.user = null;
     req.session = null;
     if (req.cookies.sid) {

@@ -72,8 +72,20 @@ test("retiring EA FC 26 moves missing clubs, backs up history, and removes only 
   assert.deepEqual(response.json().map(({ slug }) => slug), ["eafc27", "tennis", "tt", "smash", "pickleball"]);
   for (const path of ["/api/games/eafc26", "/api/teams/eafc26", `/api/matches/${gone.id}`, `/api/competitions/${cup.id}`])
     assert.equal((await app.inject(path)).statusCode, 404);
-  const oldUrl = await app.inject(`/game.html?game=eafc26&match=${gone.id}`);
-  assert.equal(oldUrl.headers.location, "/game.html?game=eafc27");
+  for (const [path, query] of [
+    ["/game.html", `match=${gone.id}`],
+    ["/competition.html", `id=${cup.id}`],
+    ["/player.html", `player=${player.player_id}`],
+  ]) {
+    const retired = await app.inject(`${path}?game=eafc26&${query}`);
+    const unknown = await app.inject(`${path}?game=unknown-game&${query}`);
+    assert.equal(retired.statusCode, 404);
+    assert.equal(retired.body, unknown.body);
+  }
+  const profile = (await app.inject(`/api/players/${player.player_id}`)).json();
+  for (const key of ["records", "ratings", "history"])
+    assert.deepEqual(profile[key].map(({ game }) => game), ["eafc27"]);
+  assert.deepEqual((await app.inject(`/api/players/${player.player_id}/placements`)).json(), []);
   const newClub = await app.inject("/api/teams/eafc27/" + transfer.id);
   assert.deepEqual(newClub.json(), { ...transfer, game: "eafc27", image: "/uploads/old-crest.webp" });
   assert.deepEqual(club("eafc27", "DUP"), keepClub);
