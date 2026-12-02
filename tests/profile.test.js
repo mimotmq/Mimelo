@@ -127,6 +127,24 @@ test("ranking markers are admin-managed and compose with provisional visibility"
   assert.equal(saved.profile.bio, "Player bio");
 });
 
+test("Elo rankings renumber after filtering provisional players, including on later pages", async (t) => {
+  const { users, call } = await setup(t);
+  const [, leader, established, provisional] = users.map((user) => user.player_id);
+  for (const opponent of [...Array(8).fill(established), provisional]) {
+    const match = await call(0, "POST", "/api/games/tennis/matches", {
+      sides: [[leader], [opponent]],
+      score: { bestOf: 1, games: [{ a: 6, b: 2 }] },
+    });
+    await call(0, "POST", `/api/matches/${match.id}/accept`, { revision: 1 });
+    await call(0, "POST", `/api/matches/${match.id}/elo`, { revision: 1 });
+  }
+  const ranks = async (query) => (await call(null, "GET", `/api/games/tennis/rankings?${query}`)).rows
+    .map((row) => [row.player_id, row.rank]);
+  assert.deepEqual(await ranks("provisional=0"), [[leader, 1], [established, 2]]);
+  assert.deepEqual(await ranks("provisional=0&limit=1&offset=1"), [[established, 2]]);
+  assert.deepEqual(await ranks("provisional=1"), [[leader, 1], [provisional, 2], [established, 3]]);
+});
+
 test("public player names follow the profile photo permission across record views", async (t) => {
   const { app, users, call, match } = await setup(t);
   const [owner, a, b, spectator] = users.map((user) => user.player_id);

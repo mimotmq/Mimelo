@@ -9,6 +9,8 @@ export function bracketSeedOrder(size) {
 }
 
 export function bracketSeeds(competition) {
+  if (competition.settings.publishedPlayoffSeeds)
+    return new Map(competition.settings.publishedPlayoffSeeds.flatMap((entries) => entries.map((entry, index) => [entry, index + 1])));
   const seeds = new Map();
   if (
     competition.kind === "knockout" &&

@@ -21,6 +21,9 @@ APP.run(async () => {
       ? esc(value).replace("–", '<span class="fc-score-separator">–<small class="fc-extra-time">a.e.t.</small></span>').replace(" a.e.t.", "")
       : esc(value);
   const { isBracketFixture, bracketSeeds } = await import("./bracket-picks.js");
+  const leagueDate = (timestamp) => new Intl.DateTimeFormat(undefined, {
+    timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
+  }).format(timestamp);
   const { aggregateRounds } = await import("./aggregate-rounds.js");
   const { bindFixtureScorePopover } =
     await import("./fixture-score-popover.js");
@@ -239,6 +242,9 @@ APP.run(async () => {
         (b.onclick = () =>
           UI.matchDialog(b.dataset.match).catch((e) => UI.toast(e.message))),
     );
+    $$("[data-fixture-preview]").forEach((button) => {
+      button.onclick = () => UI.fixtureDialog(button.dataset.fixturePreview).catch((error) => UI.toast(error.message));
+    });
   }
   async function editCompetitionDetails() {
     const d = UI.formDialog(
@@ -517,6 +523,7 @@ APP.run(async () => {
           ranking = mountTiebreakEditor($("[data-order]", dialog), {
             kind: APP.game.kind,
             values: c.settings.tieBreaks,
+            explicitOrder: Boolean(c.leagueCalendar),
           });
       };
     }
@@ -539,7 +546,7 @@ APP.run(async () => {
       ...c.fixtures.filter((f) => !isKnockout(f)),
       ...bracketFixtures,
     ]
-      .filter((f) => !["bye", "cancelled"].includes(f.status))
+      .filter((f) => !["bye", "cancelled", "unreleased"].includes(f.status))
       .sort((a, b) => {
         const first = a.played_at || a.scheduled;
         const second = b.played_at || b.scheduled;
@@ -566,7 +573,25 @@ APP.run(async () => {
       )
       .slice(0, 3);
     const preview = upcoming.length ? upcoming : recent;
-    $("[data-overview-summary]", overviewPanel).innerHTML = `${
+    const calendar = c.leagueCalendar;
+    const qualifiers = c.settings.publishedPlayoffSeeds?.flat() || [];
+    const ownQualifier = c.entries.find((entry) => qualifiers.includes(entry.id) &&
+      entry.players.some((player) => player.id === APP.me?.player_id));
+    const replies = c.settings.playoffAttendance || {};
+    const attendance = (entry) => replies[entry] === true ? "Confirmed" : replies[entry] === false ? "Declined" : "Awaiting reply";
+    const attendanceMarkup = !calendar?.attendanceCloses ? "" : `<div><h3>Playoff attendance</h3><p>Confirm by ${esc(UI.date(calendar.attendanceCloses))}.</p>
+      ${ownQualifier ? `<p>Your pair · ${attendance(ownQualifier.id)}</p>` : ""}
+      ${ownQualifier && APP.me?.approved && Date.now() < calendar.attendanceCloses ? `<div class="form-actions">${button("Confirm attendance", "playoff-attendance", 'data-attending="true"')}${button("Decline", "playoff-attendance", 'data-attending="false"')}</div>` : ""}
+      ${c.canManage ? `<details><summary>Pair responses</summary><ul>${qualifiers.map((entry) => `<li>${esc(name(entry))} · ${attendance(entry)}</li>`).join("")}</ul></details>` : ""}</div>`;
+    const calendarMarkup = !calendar ? "" : `<section class="panel"><div class="panel-head"><h2>League calendar</h2></div><div class="panel-body">
+      <p class="hint">Deadlines are 11:59 PM Eastern on the final day.</p>
+      <div class="table-wrap"><table><thead><tr><th>Round</th><th>Opens</th><th>Due</th></tr></thead><tbody>${calendar.weeks.map((week) =>
+        `<tr><th scope="row">${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
+      <tr><th scope="row">Makeups and seed lock</th><td>${esc(leagueDate(calendar.makeups))}</td><td>${esc(leagueDate(calendar.seedLock - 1))}</td></tr>
+      <tr><th scope="row">Playoff day</th><td colspan="2">${esc(leagueDate(calendar.playoffs.opens))}</td></tr></tbody></table></div>
+      ${calendar.qualificationShortfall ? '<p class="notice-strip">There are too few eligible teams to fill the configured playoff slots.</p>' : ""}
+      ${attendanceMarkup}${c.state === "active" && c.canManage ? button(c.settings.useRainDate ? "Restore playoff date" : "Use rain date", "rain-date") : ""}</div></section>`;
+    $("[data-overview-summary]", overviewPanel).innerHTML = `${calendarMarkup}${
       summaryTables.length
         ? `
       <section class="panel"><div class="panel-head"><h2>${c.settings.conferenceLayout ? "Divisions" : c.kind === "groups" ? "Groups" : "Standings"}</h2>${button("Full standings", "overview", 'data-overview-view="table"')}</div>
@@ -592,11 +617,33 @@ APP.run(async () => {
                 const score =
                   f.status === "completed" ? fixtureScoreText(f) : "vs";
                 const line = `<span>${esc(name(f.a))}</span><strong>${APP.game.kind === "fc" && f.match_id && !f.forfeit ? UI.redCards(f.score?.redCards?.[0]) : ""}${fixtureScoreMarkup(f, score)}${APP.game.kind === "fc" && f.match_id && !f.forfeit ? UI.redCards(f.score?.redCards?.[1]) : ""}</strong><span>${esc(name(f.b))}</span>`;
-                return `<li>${f.match_id ? `<button type="button" class="overview-fixture-line" data-match="${f.match_id}">${line}</button>` : `<div class="overview-fixture-line">${line}</div>`}</li>`;
+                return `<li>${f.match_id ? `<button type="button" class="overview-fixture-line" data-match="${f.match_id}">${line}</button>` : f.status === "ready" ? `<button type="button" class="overview-fixture-line" data-fixture-preview="${f.id}">${line}</button>` : `<div class="overview-fixture-line">${line}</div>`}</li>`;
               })
               .join("")}</ul>`
           : '<p class="muted">Fixtures appear after the draw.</p>'
       }</div></section>`;
+    const rainDate = $("[data-action=rain-date]", overviewPanel);
+    if (rainDate) rainDate.onclick = async () => {
+      rainDate.disabled = true;
+      try {
+        await APP.api(`competitions/${id}/playoff-day`, { rain: !c.settings.useRainDate }, "PATCH");
+        await load();
+      } catch (error) {
+        UI.toast(error.message);
+      } finally {
+        rainDate.disabled = false;
+      }
+    };
+    for (const choice of $$('[data-action="playoff-attendance"]', overviewPanel)) {
+      choice.onclick = async () => {
+        try {
+          await APP.api(`competitions/${id}/playoff-attendance`, { attending: choice.dataset.attending === "true" }, "PATCH");
+          await load();
+        } catch (error) {
+          UI.toast(error.message);
+        }
+      };
+    }
     for (const f of orderedFixtures) {
       const date = f.played_at || f.scheduled;
       const key = date
@@ -678,7 +725,7 @@ APP.run(async () => {
             const resultControl = f.match_id
               ? `<button type="button" class="fixture-match" data-match="${f.match_id}" ${preview}>${content}</button>`
               : f.status === "ready"
-                ? `<a class="fixture-match" href="${APP.url("game", { view: "record", fixture: f.id, competition: c.id })}">${content}</a>`
+                ? `<button type="button" class="fixture-match" data-fixture-preview="${f.id}">${content}</button>`
                 : `<div class="fixture-match">${content}</div>`;
             const outcome =
               f.forfeit && isKnockout(f)
@@ -686,7 +733,8 @@ APP.run(async () => {
                 : f.forfeit
                   ? `<span>${esc(name(f.winner))} wins</span>`
                   : "";
-            return `<article class="fixture-card">${resultControl}<div class="fixture-meta"><span>${esc(f.label)}</span>${outcome}${!outcome && !f.no_contest && APP.game.kind !== "fc" && f.bestOf && f.bestOf !== c.settings.bestOf ? `<span>Best of ${f.bestOf}</span>` : ""}${time && !outcome ? `<span>${esc(new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>` : ""}${scoresButton}${c.canManage && (["ready", "waiting"].includes(f.status) || f.no_contest) ? button("Schedule", "schedule", `data-fixture="${f.id}"`) : ""}${c.canManage && APP.me?.approved && f.status === "ready" && !f.match_id ? button("Substitute", "substitute", `data-fixture="${f.id}"`) + button("Forfeit", "forfeit", `data-fixture="${f.id}"`) + button("No contest", "no-contest", `data-fixture="${f.id}"`) : ""}</div></article>`;
+            const due = f.window && !f.match_id && !f.no_contest ? `<span>Due ${esc(leagueDate(f.window.closes - 1))} ET</span>` : "";
+            return `<article class="fixture-card">${resultControl}<div class="fixture-meta"><span>${esc(f.label)}</span>${due}${outcome}${!outcome && !f.no_contest && APP.game.kind !== "fc" && f.bestOf && f.bestOf !== c.settings.bestOf ? `<span>Best of ${f.bestOf}</span>` : ""}${time && !outcome ? `<span>${esc(new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</span>` : ""}${scoresButton}${c.canManage && (["ready", "waiting"].includes(f.status) || f.no_contest) ? button("Schedule", "schedule", `data-fixture="${f.id}"`) : ""}${c.canManage && APP.me?.approved && f.status === "ready" && !f.match_id ? button("Substitute", "substitute", `data-fixture="${f.id}"`) + button("Forfeit", "forfeit", `data-fixture="${f.id}"`) + button("No contest", "no-contest", `data-fixture="${f.id}"`) : ""}</div></article>`;
           })
           .join("")}</div>
       </details>`,
@@ -728,7 +776,7 @@ APP.run(async () => {
     };
     const scheduleButton = $("#schedule-rounds");
     scheduleButton.hidden =
-      !c.canManage ||
+      !c.canManage || Boolean(c.leagueCalendar) ||
       !c.fixtures.some(
         (f) => ["ready", "waiting"].includes(f.status) && !f.scheduled,
       );
@@ -972,6 +1020,16 @@ APP.run(async () => {
         detail.textContent = "Withdrawn";
         row.cells[1].append(detail);
         continue;
+      }
+      if (APP.me?.approved && c.format === "doubles" && e.players.length === 2 &&
+          (c.canManage || e.players.some((player) => player.id === APP.me.player_id))) {
+        row.cells[2].insertAdjacentHTML("beforeend", button("Team photos", "team-photos"));
+        $("[data-action=team-photos]", row).onclick = async () => {
+          const { mountMatchPhotoEditor } = await import("./match-photo-editor.js");
+          const dialog = UI.dialog(`Team photos · ${name(e.id)}`, "<div></div>");
+          mountMatchPhotoEditor($(".dialog-body > div", dialog),
+            `competitions/${id}/entries/${e.id}/match-portraits`, { team: true }).open = true;
+        };
       }
       if (
         c.canManage && APP.me?.approved && c.kind === "league" && c.state === "active"
@@ -1390,6 +1448,7 @@ APP.run(async () => {
       tieEditor = mountTiebreakEditor($("[data-tiebreak-editor]", ruleDialog), {
         kind: APP.game.kind,
         values: c.settings.tieBreaks,
+        explicitOrder: Boolean(c.leagueCalendar),
       });
       extraTieEditor = mountTiebreakEditor(
         $("[data-extra-tiebreak-editor]", ruleDialog),
@@ -1515,9 +1574,10 @@ APP.run(async () => {
         continue;
       const { pool, rows, count } = pending;
       const extra = pool.startsWith("@");
+      const canResolve = c.canAdmin || (c.leagueCalendar && c.canManage);
       const box = document.createElement("div");
       box.className = "notice-strip";
-      box.innerHTML = `<span>${esc(pending.label || `Qualification tie${pool ? ": group " + pool : ""}`)}. ${extra || c.settings.tieResolution === "admin" ? "An admin must select qualifiers with a reason." : "An extra match can settle the boundary."}</span>${c.canAdmin ? button("Resolve", "resolve") : ""}${!extra && c.canManage && c.settings.tieResolution === "match" ? button("Schedule tiebreak", "tiebreak") : ""}`;
+      box.innerHTML = `<span>${esc(pending.label || `Qualification tie${pool ? ": group " + pool : ""}`)}. ${extra || c.settings.tieResolution === "admin" ? "Resolve the tie and record a reason." : "An extra match can settle the boundary."}</span>${canResolve ? button("Resolve", "resolve") : ""}${!extra && c.canManage && c.settings.tieResolution === "match" ? button("Schedule tiebreak", "tiebreak") : ""}`;
       panel.append(box);
       $("[data-action=tiebreak]", box)?.addEventListener("click", async () => {
         try {

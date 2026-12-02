@@ -4,8 +4,10 @@ export function validateConferences(layout, entryIds) {
   assert(
     layout &&
       Array.isArray(layout.conferences) &&
-      layout.conferences.length === 2,
-    "Choose two conferences.",
+    (layout.preset === "staged-swiss"
+      ? layout.conferences.length >= 2 && layout.conferences.length <= 16
+      : layout.conferences.length === 2),
+    "Choose two conferences, or up to sixteen with a staged calendar.",
   );
   const used = new Set(),
     conferenceNames = new Set();

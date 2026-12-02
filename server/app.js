@@ -22,10 +22,13 @@ import { ESTABLISHED_MATCHES, ratedRating, ratingProgress } from "./ratings.js";
 import { registerCatalogImages, catalogImage } from "./catalog-images.js";
 import { registerBadgeImport } from "./badge-import.js";
 import { deleteCompetition } from "./competition-deletion.js";
-import { replacePlayer, fixturePlayers } from "./competitions.js";
+import { replacePlayer, fixturePlayers, canRecordFixture } from "./competitions.js";
+import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow } from "./staged-pickleball.js";
+import { STAGED_LEAGUE, DEFAULT_STANDINGS } from "../static/js/league-calendar.js";
 import { competitionForecast } from "./competition-forecast.js";
 import { bracketPredictions, saveBracketPrediction, lockBracketPredictions } from "./bracket-predictions.js";
 import { matchContext, matchOdds } from "./match-context.js";
+import { registerMatchPortraits } from "./match-portraits.js";
 import { playerPlacements } from "./player-placements.js";
 import { doublesPartners, footballPlayerStats, smashPlayerStats } from "./player-stats.js";
 import {
@@ -416,6 +419,7 @@ export async function createApp(options = {}) {
     );
     return { ok: true };
   });
+  const withMatchPortraits = registerMatchPortraits(app, { db, uploads, participant, administeredPlayer });
   async function savePlayerPhoto(req, playerId) {
     const file = await req.file();
     assert(file, "Choose a photo.");
@@ -1023,6 +1027,8 @@ export async function createApp(options = {}) {
   const forecastCache = new Map();
   app.get("/api/competitions/:id/projection", async (req) => {
     const c = serializeCompetition(db, getCompetition(db, req.params.id));
+    if (isStagedLeague(c) && !c.fixtures.some((f) => f.stage === "final"))
+      return { available: false, rows: [], reason: "The playoff outlook opens once the seeds are published." };
     const ratingRows = db
       .prepare(
         "SELECT ep.entry_id,AVG(COALESCE(r.elo,1000)) elo FROM entrant_players ep LEFT JOIN ratings r ON r.player_id=ep.player_id AND r.game=? AND r.format=? WHERE ep.competition_id=? GROUP BY ep.entry_id",
@@ -1051,9 +1057,16 @@ export async function createApp(options = {}) {
   });
   app.get("/api/competitions/:id", async (req) => {
     const c = getCompetition(db, req.params.id);
+    const view = serializeCompetition(db, c);
+    const canManage = organizer(db, req.user, c);
+    if (!canManage && view.settings.playoffAttendance) {
+      const own = view.entries.find((entry) => entry.players.some((player) => player.id === req.user?.player_id));
+      const reply = view.settings.playoffAttendance[own?.id];
+      view.settings.playoffAttendance = typeof reply === "boolean" ? { [own.id]: reply } : {};
+    }
     return {
-      ...competitionNamesFor(req.user, serializeCompetition(db, c)),
-      canManage: organizer(db, req.user, c),
+      ...competitionNamesFor(req.user, view),
+      canManage,
       canAdmin: admin(db, req.user, c.game),
     };
   });
@@ -1242,11 +1255,23 @@ export async function createApp(options = {}) {
             .filter((e) => !e.withdrawn)
             .map((e) => e.id),
         );
-        conferenceSchedule(layout);
+        const staged = layout.preset === STAGED_LEAGUE;
+        assert(staged || layout.preset === undefined, "Choose a supported league calendar.");
+        if (staged) {
+          assert(c.game === "pickleball" && c.format === "doubles", "The staged calendar is available for pickleball doubles.");
+          validateStagedLayout(layout);
+          if (!isStagedLeague(c) && req.body.applyDefaults !== false) {
+            c.settings.bestOf = 1;
+            c.settings.bestOfByStage = {};
+            c.settings.target = 11;
+            c.settings.tieBreaks = [...DEFAULT_STANDINGS];
+            c.settings.tieResolution = "admin";
+          }
+        } else conferenceSchedule(layout);
         c.settings.playoffs = true;
         c.settings.elimination = "single";
         c.settings.playoffCount = layout.conferences.reduce(
-          (n, conf) => n + conf.divisions.length + layout.wildcards,
+          (n, conf) => n + conf.divisions.length * (staged ? layout.divisionQualifiers : 1) + layout.wildcards,
           0,
         );
       }
@@ -1664,12 +1689,12 @@ export async function createApp(options = {}) {
     return tx(() => {
       const c = getCompetition(db, req.params.id);
       assert(
-        admin(db, u, c.game),
+        admin(db, u, c.game) || (isStagedLeague(c) && organizer(db, u, c)),
         "An admin must resolve qualification ties.",
         403,
       );
       assert(
-        fixtureList(db, c.id)
+        isStagedLeague(c) || fixtureList(db, c.id)
           .filter((f) => ["league", "group"].includes(f.stage))
           .every((f) => f.status === "completed"),
         "Finish preliminary matches first.",
@@ -1787,6 +1812,7 @@ export async function createApp(options = {}) {
     return tx(() => {
       const c = getCompetition(db, req.params.id);
       assert(organizer(db, user, c), "Organizer access required.", 403);
+      assert(!isStagedLeague(c), "This league uses the game-week calendar.");
       const start = Number(req.body.start),
         interval = Number(req.body.intervalDays);
       assert(
@@ -1838,8 +1864,49 @@ export async function createApp(options = {}) {
     );
     const time = req.body.scheduled ? Number(req.body.scheduled) : null;
     assert(time === null || Number.isFinite(time), "Invalid scheduled time.");
+    if (time !== null && isStagedLeague(c)) {
+      const calendar = stagedCalendar(c);
+      const window = f.stage === "league" ? calendar.weeks[f.round - 1] : calendar.playoffs;
+      assert((time >= window.opens && time < window.closes) ||
+        (f.stage === "league" && time >= calendar.makeups && time < calendar.seedLock),
+      "Choose a time within the fixture's game week or the makeup window.");
+    }
     db.prepare("UPDATE fixtures SET scheduled=? WHERE id=?").run(time, f.id);
     return { ok: true };
+  });
+  app.patch("/api/competitions/:id/playoff-day", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      assert(isStagedLeague(c) && typeof req.body?.rain === "boolean", "Choose the regular or rain date.");
+      const begun = db.prepare(`SELECT 1 FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided'
+        WHERE f.competition_id=? AND f.stage IN ('knockout','semifinal','final')
+        AND (f.status='completed' OR m.id IS NOT NULL)`).get(c.id);
+      assert(!begun, "The playoff date is locked once a result is submitted.", 409);
+      c.settings.useRainDate = req.body.rain;
+      db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+      db.prepare("UPDATE fixtures SET scheduled=NULL WHERE competition_id=? AND stage IN ('knockout','semifinal','final')").run(c.id);
+      audit(db, user, "competition.playoff-day", c.id, { rain: req.body.rain });
+      return { ok: true };
+    });
+  });
+  app.patch("/api/competitions/:id/playoff-attendance", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(isStagedLeague(c) && c.settings.playoffSeedsPublished && c.state === "active", "Playoff seeds are unavailable.", 409);
+      const deadline = Math.min(c.settings.playoffSeedsPublished + 86400000, stagedCalendar(c).playoffs.opens);
+      assert(Date.now() < deadline, "The playoff attendance window has closed.", 409);
+      assert(typeof req.body?.attending === "boolean", "Choose whether your pair will attend.");
+      const member = db.prepare("SELECT entry_id FROM entrant_players WHERE competition_id=? AND player_id=?").get(c.id, user.player_id);
+      assert(c.settings.publishedPlayoffSeeds.flat().includes(member?.entry_id), "Only qualified pairs can confirm attendance.", 403);
+      c.settings.playoffAttendance ??= {};
+      c.settings.playoffAttendance[member.entry_id] = req.body.attending;
+      db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+      audit(db, user, "competition.playoff-attendance", c.id, { entry: member.entry_id, attending: req.body.attending });
+      return { ok: true };
+    });
   });
   app.post("/api/fixtures/:id/forfeit", async (req) =>
     tx(() =>
@@ -1965,10 +2032,48 @@ export async function createApp(options = {}) {
       offset,
     };
   });
-  app.get("/api/matches/:id", async (req) => {
-    const match = getMatch(db, req.params.id);
-    const result = serializeMatch(db, match, req.user);
-    return { ...result, context: matchContext(db, match, result.participants, req.user) };
+  function matchDetails(match, viewer) {
+    const result = serializeMatch(db, match, viewer);
+    const context = matchContext(db, match, result.participants, viewer);
+    return { ...result, ...withMatchPortraits(result, context.kind, viewer), context };
+  }
+  app.get("/api/matches/:id", async (req) => matchDetails(getMatch(db, req.params.id), req.user));
+  app.get("/api/fixtures/:id/preview", async (req) => {
+    const fixture = db.prepare("SELECT * FROM fixtures WHERE id=?").get(integer(req.params.id, 1));
+    assert(fixture, "Fixture not found.", 404);
+    const recorded = db.prepare("SELECT * FROM matches WHERE fixture_id=? AND status<>'voided'").get(fixture.id);
+    if (recorded) return matchDetails(recorded, req.user);
+    assert(fixture.status === "ready" && fixture.a && fixture.b, "The teams for this fixture are not ready.", 409);
+    const c = getCompetition(db, fixture.competition_id);
+    const roster = db.prepare("SELECT id,name,photo,profile FROM players WHERE id=?");
+    const participants = [fixture.a, fixture.b].flatMap((entry, side) =>
+      fixturePlayers(db, fixture.id, entry).map(({ player_id }) => {
+        const { profile, ...player } = roster.get(player_id);
+        return playerFor(req.user, { ...player, side, nationalities: profileNationalities(json(profile)) });
+      }));
+    const now = Date.now();
+    const window = isStagedLeague(c) ? stagedFixtureWindow(c, fixture) : null;
+    const withinWindow = !window || (now >= window.opens && (now < window.closes || organizer(db, req.user, c)));
+    const match = {
+      preview: true,
+      game: c.game,
+      format: c.format,
+      fixture_id: fixture.id,
+      competition_id: c.id,
+      submitted: Math.min(now, fixture.scheduled ?? now),
+      scheduled: fixture.scheduled,
+      status: "scheduled",
+      rules: { kind: game(c.game).kind },
+      score: {},
+      ledger: [],
+      participants,
+      permissions: {
+        record: Boolean(req.user?.approved && withinWindow &&
+          canRecordFixture(db, c, participants.map((player) => player.id), req.user)),
+      },
+    };
+    const context = matchContext(db, match, participants, req.user);
+    return { ...match, ...withMatchPortraits(match, context.kind, req.user), context };
   });
   app.post("/api/games/:game/preview", async (req) =>
     preview(db, req.params.game, req.body, signed(req)),
@@ -2048,28 +2153,29 @@ export async function createApp(options = {}) {
     if (req.query.groups !== undefined) {
       const selected = (req.query.groups || "").split(",").filter(Boolean);
       assert(selected.every((group) => ["UVA", "DC", "Other"].includes(group)), "Invalid rankings group.");
-      const has = (marker) => `EXISTS(SELECT 1 FROM json_each(ranked.profile,'$.markers') WHERE value='${marker}')`;
+      const has = (marker) => `EXISTS(SELECT 1 FROM json_each(population.profile,'$.markers') WHERE value='${marker}')`;
       const uva = has("UVA"), dc = has("DC");
       const groups = { UVA: uva, DC: dc, Other: `(NOT ${uva} AND NOT ${dc})` };
       where.push("(" + (selected.map((group) => groups[group]).join(" OR ") || "0") + ")");
     }
     if (req.query.provisional === "0")
       where.push(`(SELECT COUNT(*) FROM ledger l JOIN matches m ON m.id=l.match_id
-        WHERE l.player_id=ranked.player_id AND m.game=ranked.game AND m.format=ranked.format)>=${ESTABLISHED_MATCHES}`);
-    const population = `WITH ranked AS (
-      SELECT r.*,p.name,p.photo,p.profile,a.handle,ROW_NUMBER() OVER (ORDER BY r.elo DESC,r.player_id) rank
+        WHERE l.player_id=population.player_id AND m.game=population.game AND m.format=population.format)>=${ESTABLISHED_MATCHES}`);
+    const population = `WITH population AS (
+      SELECT r.*,p.name,p.photo,p.profile,a.handle
       FROM ratings r JOIN players p ON p.id=r.player_id LEFT JOIN accounts a ON a.player_id=p.id
       WHERE r.game=? AND r.format=?
     )`;
     const filters = where.length ? " WHERE " + where.join(" AND ") : "";
-    const total = db.prepare(`${population} SELECT COUNT(*) n FROM ranked${filters}`).get(g, f).n;
+    const total = db.prepare(`${population} SELECT COUNT(*) n FROM population${filters}`).get(g, f).n;
     const rows = db
       .prepare(
-        `${population} SELECT * FROM ranked${filters} ORDER BY rank LIMIT ? OFFSET ?`,
+        `${population} SELECT * FROM population${filters} ORDER BY elo DESC, player_id LIMIT ? OFFSET ?`,
       )
       .all(g, f, limit, offset)
-      .map((r) => ({
+      .map((r, index) => ({
         ...ratedRating(db, playerFor(req.user, r)),
+        rank: offset + index + 1,
         profile: json(r.profile),
         ...db
           .prepare(
@@ -2414,7 +2520,13 @@ export async function createApp(options = {}) {
     cacheControl: true,
     maxAge: 0,
   });
-  const profileUpload = db.prepare("SELECT 1 FROM players WHERE photo=? LIMIT 1");
+  const profileUpload = db.prepare(`SELECT 1 FROM players WHERE photo=@url
+    UNION ALL SELECT 1 FROM player_match_portraits p JOIN players owner ON owner.id=p.player_id
+    WHERE p.photo=@url AND json_extract(owner.profile,'$.merged_into') IS NULL
+    UNION ALL SELECT 1 FROM doubles_match_portraits p
+    JOIN players a ON a.id=p.player_a JOIN players b ON b.id=p.player_b
+    WHERE p.photo=@url AND json_extract(a.profile,'$.merged_into') IS NULL
+      AND json_extract(b.profile,'$.merged_into') IS NULL LIMIT 1`);
   const publicUpload = db.prepare(`
     SELECT 1 FROM competitions WHERE banner=@url OR trophy=@url
     UNION ALL SELECT 1 FROM team_badges WHERE image=@url
@@ -2429,7 +2541,7 @@ export async function createApp(options = {}) {
     allowedPath: (pathname, root, req) => {
       if (pathname.startsWith("/catalog/")) return true;
       const url = "/uploads" + pathname;
-      if (profileUpload.get(url)) {
+      if (profileUpload.get({ url })) {
         req.privateProfilePhoto = true;
         return !!req.user?.approved;
       }

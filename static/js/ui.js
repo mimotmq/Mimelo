@@ -693,9 +693,14 @@
       .filter((p) => p.side === n)
       .map((p) => `<span class="match-score-person">${photos ? `<span aria-hidden="true">${avatar(p.name, "avatar-xs", p.photo)}</span>` : ""}${fitPlayerName(p.name)}</span>`)
       .join('<span class="score-pair-separator"> + </span>');
+    const scorePhoto = (player) => options.overview && !player.photo
+      ? '<span class="match-pose-silhouette match-score-silhouette" aria-hidden="true"></span>'
+      : `<span aria-hidden="true">${avatar(player.name, "avatar-xs", player.photo)}</span>`;
     const s = m.score;
-    if (m.forfeit && !s.games)
+    if (m.forfeit && !s.games) {
+      if (options.overview) return "";
       return `<div class="match-summary"><span>${sideWithPhotos(0, showScorePhotos)}</span><b>Forfeit</b><span>${sideWithPhotos(1, showScorePhotos)}</span></div>`;
+    }
     if (s.games) {
       const cols = s.games.length,
         totalLabel = kind === "tennis" ? "Sets" : "Games",
@@ -718,7 +723,7 @@
           .filter((player) => player.side === side)
           .map(
             (player) =>
-              `<span class="score-player-identity">${showScorePhotos ? `<span aria-hidden="true">${avatar(player.name, "avatar-xs", player.photo)}</span>` : ""}${fitPlayerName(player.name)}${racquet ? UI.nationalityFlags?.(player) || "" : ""}</span>`,
+              `<span class="score-player-identity">${showScorePhotos ? scorePhoto(player) : ""}${fitPlayerName(player.name)}${racquet ? UI.nationalityFlags?.(player) || "" : ""}</span>`,
           )
           .join('<span class="score-pair-separator"> + </span>');
       const rows = [0, 1]
@@ -742,8 +747,8 @@
     const score = s.pens
       ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small> - ${m.b_score} <small>(${s.pens[1]})</small>${redCards(s.redCards?.[1])}</span>`
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
-    if (options.overview)
-      return `<div class="match-summary fc-scoreline fc-overview-line${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${sideWithPhotos(0)}</span><span class="fc-overview-team">${esc(m.teams?.[0]?.name || "—")}</span>${team(0)}${score}${team(1)}<span class="fc-overview-team">${esc(m.teams?.[1]?.name || "—")}</span><span class="fc-player">${sideWithPhotos(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
+    if (options.headline) return score;
+    if (options.overview) return detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : "";
     const player = (n) => sideWithPhotos(n, false);
     return `<div class="match-summary fc-scoreline${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
   }
@@ -798,15 +803,25 @@
             : "Accepted · Elo awaiting admin";
   }
   async function matchDialog(id) {
-    const m = await APP.api("matches/" + id);
+    return showMatchOverview(await APP.api("matches/" + id));
+  }
+  async function fixtureDialog(id) {
+    return showMatchOverview(await APP.api(`fixtures/${id}/preview`));
+  }
+  async function showMatchOverview(m) {
+    const id = m.id;
     const { renderMatchOverview } = await import("./match-overview.js");
     const d = dialog(
-      "Match result",
-      renderMatchOverview(m, { score: (match) => score(match, { overview: true }), status, smashDetails, button }),
+      m.preview ? "Pre-match summary" : "Match result",
+      renderMatchOverview(m, {
+        score: (match, options) => score(match, { overview: true, ...options }),
+        status, smashDetails, button, clubMark,
+      }),
     );
     d.classList.add("match-overview-dialog");
-    $(".dialog-head h2", d).id = "match-overview-title-" + m.id;
-    d.setAttribute("aria-labelledby", "match-overview-title-" + m.id);
+    const titleId = m.preview ? `fixture-overview-title-${m.fixture_id}` : `match-overview-title-${id}`;
+    $(".dialog-head h2", d).id = titleId;
+    d.setAttribute("aria-labelledby", titleId);
     const stageButtons = $$("[data-smash-stage]", d);
     stageButtons.forEach((button) => {
       button.onclick = () => {
@@ -1078,6 +1093,7 @@
     resultCard,
     status,
     matchDialog,
+    fixtureDialog,
     matchTable,
     standingsTable,
     standingsLegend,

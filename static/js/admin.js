@@ -5,6 +5,7 @@ APP.run(async () => {
     throw new Error("Admin access is required.");
   const { countryList, profileNationalities } =
     await import("./profile-flairs.js");
+  const { mountMatchPhotoEditor } = await import("./match-photo-editor.js");
   const countries = await countryList();
   $("#adt-themes").remove();
   $("#adp-themes").remove();
@@ -308,6 +309,7 @@ APP.run(async () => {
     markers.className = "settings-form";
     markers.innerHTML = `<fieldset class="ranking-filters"><legend>Player markers</legend>${["UVA", "DC"].map((marker) => `<label class="check"><input type="checkbox" name="markers" value="${marker}" ${p.profile?.markers?.includes(marker) ? "checked" : ""}>${marker}</label>`).join("")}</fieldset><div><button class="btn btn-outline btn-sm" type="submit">Save markers</button></div>`;
     photo.after(markers);
+    if (APP.me.approved) mountMatchPhotoEditor(photo, `admin/players/${p.id}/match-portraits`);
     markers.onsubmit = async (event) => {
       event.preventDefault();
       const save = $("button", markers), message = $(".hint[role=alert]", d);

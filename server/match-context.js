@@ -3,9 +3,10 @@ import { getCompetition, standings, standingsNamesFor } from "./competitions.js"
 import { playerNameFor } from "./profile.js";
 import { ESTABLISHED_MATCHES } from "./ratings.js";
 
-const earlier =
-  "(SELECT position FROM match_chronology WHERE id=m.id) < (SELECT position FROM match_chronology WHERE id=?)";
-const cutoff = (match) => [match.id];
+const earlier = (match) => match.id == null
+  ? "COALESCE(m.played_at,m.submitted) < ?"
+  : "(SELECT position FROM match_chronology WHERE id=m.id) < (SELECT position FROM match_chronology WHERE id=?)";
+const cutoff = (match) => [match.id ?? match.played_at ?? match.submitted];
 
 function sideCondition(ids, params) {
   params.push(ids[0]);
@@ -22,24 +23,24 @@ function previousMatches(db, match, sides) {
   const params = [match.game, match.format, ...cutoff(match)];
   const conditions = sides.map((ids) => sideCondition(ids, params));
   return {
-    sql: `FROM matches m WHERE m.game=? AND m.format=? AND m.status='accepted' AND m.forfeit=0 AND ${earlier} AND ${conditions.join(" AND ")}`,
+    sql: `FROM matches m WHERE m.game=? AND m.format=? AND m.status='accepted' AND m.forfeit=0 AND ${earlier(match)} AND ${conditions.join(" AND ")}`,
     params,
   };
 }
 function ratingBefore(db, match, playerId) {
-  const current = db
+  const current = match.id != null && db
     .prepare("SELECT before FROM ledger WHERE match_id=? AND player_id=?")
     .get(match.id, playerId);
   const latest = current
     ? null
     : db
         .prepare(
-          `SELECT l.after FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? AND ${earlier} ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 1`,
+          `SELECT l.after FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? AND ${earlier(match)} ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 1`,
         )
         .get(playerId, match.game, match.format, ...cutoff(match));
   const count = db
     .prepare(
-      `SELECT COUNT(*) n FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? AND ${earlier}`,
+      `SELECT COUNT(*) n FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? AND ${earlier(match)}`,
     )
     .get(playerId, match.game, match.format, ...cutoff(match)).n;
   return {
@@ -94,7 +95,7 @@ export function matchOdds(db, game, sides, kind, { match, overalls } = {}) {
   }
   const history = db
     .prepare(
-      `SELECT COUNT(*) total,COALESCE(SUM(m.outcome=0.5),0) draws FROM matches m WHERE m.game=? AND m.status='accepted' AND m.forfeit=0${match ? " AND " + earlier : ""}`,
+      `SELECT COUNT(*) total,COALESCE(SUM(m.outcome=0.5),0) draws FROM matches m WHERE m.game=? AND m.status='accepted' AND m.forfeit=0${match ? " AND " + earlier(match) : ""}`,
     )
     .get(game, ...(match ? cutoff(match) : []));
   // Ten equivalent prior matches anchor a new book at the chosen 20% draw rate.

@@ -26,6 +26,7 @@ export function openDb(path) {
   db.exec(`
  CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS players(id INTEGER PRIMARY KEY,name TEXT NOT NULL,profile TEXT NOT NULL DEFAULT '{}',photo TEXT,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS player_match_portraits(player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,slot TEXT NOT NULL CHECK(slot IN ('blowout-win','win','neutral','loss','blowout-loss')),photo TEXT NOT NULL UNIQUE,PRIMARY KEY(player_id,slot));
  CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,player_id INTEGER NOT NULL UNIQUE REFERENCES players(id),handle TEXT NOT NULL UNIQUE COLLATE NOCASE,email TEXT UNIQUE COLLATE NOCASE,password TEXT NOT NULL,site_admin INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,preferences TEXT NOT NULL DEFAULT '{}',created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS games(slug TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,logo TEXT NOT NULL,weights TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS game_admins(account_id INTEGER REFERENCES accounts(id),game TEXT REFERENCES games(slug),PRIMARY KEY(account_id,game));
@@ -39,6 +40,15 @@ export function openDb(path) {
  CREATE TABLE IF NOT EXISTS team_badge_links(code TEXT NOT NULL,gender TEXT NOT NULL,badge_id INTEGER NOT NULL REFERENCES team_badges(id),PRIMARY KEY(code,gender));
  CREATE TABLE IF NOT EXISTS competitions(id INTEGER PRIMARY KEY,game TEXT NOT NULL REFERENCES games(slug),owner INTEGER NOT NULL REFERENCES accounts(id),name TEXT NOT NULL,kind TEXT NOT NULL,format TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'registration',enrollment TEXT NOT NULL,deadline INTEGER,settings TEXT NOT NULL,created INTEGER NOT NULL,champion INTEGER);
  CREATE INDEX IF NOT EXISTS competitions_game ON competitions(game,id);
+ CREATE TABLE IF NOT EXISTS doubles_match_portraits(
+   competition_id INTEGER REFERENCES competitions(id) ON DELETE CASCADE,
+   player_a INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+   player_b INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+   slot TEXT NOT NULL CHECK(slot IN ('blowout-win','win','neutral','loss','blowout-loss')),
+   photo TEXT NOT NULL,CHECK(player_a<player_b));
+ CREATE UNIQUE INDEX IF NOT EXISTS doubles_match_portraits_pair
+   ON doubles_match_portraits(player_a,player_b,COALESCE(competition_id,0),slot);
+ CREATE INDEX IF NOT EXISTS doubles_match_portraits_photo ON doubles_match_portraits(photo);
  CREATE TABLE IF NOT EXISTS entrants(id INTEGER PRIMARY KEY,competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,seed INTEGER,withdrawn INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS entrant_players(entry_id INTEGER NOT NULL REFERENCES entrants(id) ON DELETE CASCADE,competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,player_id INTEGER NOT NULL REFERENCES players(id),PRIMARY KEY(entry_id,player_id),UNIQUE(competition_id,player_id));
  CREATE TABLE IF NOT EXISTS fixtures(id INTEGER PRIMARY KEY,competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,stage TEXT NOT NULL,pool TEXT NOT NULL DEFAULT '',round INTEGER NOT NULL,label TEXT NOT NULL,a INTEGER REFERENCES entrants(id),b INTEGER REFERENCES entrants(id),source_a TEXT,source_b TEXT,status TEXT NOT NULL DEFAULT 'waiting',winner INTEGER REFERENCES entrants(id),loser INTEGER REFERENCES entrants(id),scheduled INTEGER,conditional INTEGER NOT NULL DEFAULT 0);

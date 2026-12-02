@@ -239,11 +239,13 @@ test("template screens and live workflows at desktop and mobile widths", async (
   await page.locator("[data-action=draw]").click();
   await page.locator("#ct-fixtures").click();
   await page.locator("#fixture-groups summary").first().click();
-  const knockoutFixture = page
-    .locator("#fixture-groups a.fixture-match")
-    .first();
-  await knockoutFixture.waitFor();
-  await knockoutFixture.click();
+  await page.locator("#fixture-groups [data-fixture-preview]").first().click();
+  const preview = page.getByRole("dialog", { name: "Pre-match summary" });
+  const recordResult = preview.getByRole("link", { name: "Record result" });
+  await recordResult.waitFor();
+  assert.equal(await preview.locator(".match-main-score").innerText(), "vs");
+  await recordResult.click();
+  await page.waitForURL(/view=record/);
   await ready();
   await page.locator("#field-score0a").fill("6");
   await page.locator("#field-score0b").fill("0");
@@ -487,20 +489,19 @@ test("public browsing, optional-email signup and all sport recording forms", asy
       .a_score,
     6,
   );
-  const scoreline = page.locator("dialog[open] .fc-scoreline");
+  const scoreline = page.locator("dialog[open] .match-overview-identities");
   assert.equal(await scoreline.locator(".score").innerText(), "6 - 1");
   assert.equal(
     (await page.locator("dialog[open]").innerText()).match(/6 - 1/g)?.length,
     1,
   );
-  assert.deepEqual(await scoreline.locator(":scope > *").allTextContents(), [
-    "BPBrowser 0",
+  assert.deepEqual(await scoreline.locator(".match-overview-person").allTextContents(), [
+    "Browser Player 0",
+    "Browser Player 1",
+  ]);
+  assert.deepEqual(await scoreline.locator(".match-overview-club .match-team-name").allTextContents(), [
     "Alpha Club",
-    "ALPAlpha Club",
-    "6 - 1",
-    "BETBeta Club",
     "Beta Club",
-    "BPBrowser 1",
   ]);
   const scoreBox = await scoreline.locator(".score").boundingBox();
   const lineBox = await scoreline.boundingBox();
@@ -677,23 +678,12 @@ test("long EAFC names stay readable in mobile match cards and dialogs", async (t
     if (width === 768) continue;
     await row.locator("[data-match]").click();
     const dialog = page.locator("dialog[open]");
-    const fitted = dialog.locator('.fc-player [data-fit-player-name][title="Bashar Ibrahimi"]');
-    await fitted.waitFor();
-    if (width === 320) {
-      await fitted.getByText("Bashar I", { exact: true }).waitFor();
-      await checkName(dialog, "Bashar I");
-    }
-    if (width === 1440) await checkName(dialog, "Bashar Ibrahimi");
-    if (width === 320) {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForFunction(() =>
-        document.querySelector('dialog[open] .fc-player [title="Bashar Ibrahimi"]').textContent === "Bashar Ibrahimi",
-      );
-      await page.setViewportSize({ width, height: 900 });
-      await page.waitForFunction(() =>
-        document.querySelector('dialog[open] .fc-player [title="Bashar Ibrahimi"]').textContent === "Bashar I",
-      );
-    }
+    const identity = dialog.locator('.match-overview-side[data-side="0"] .match-overview-person > span').first();
+    assert.equal(await identity.innerText(), "Bashar Ibrahimi");
+    assert(
+      await identity.evaluate((el) => el.clientHeight <= 3 * parseFloat(getComputedStyle(el).lineHeight)),
+      `The full name should fit in at most three lines at ${width}px`,
+    );
     assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     await page.screenshot({
       path: `artifacts/long-name-match-${width}.png`,

@@ -171,11 +171,9 @@ test("clicking a result opens a large historical overview with form, h2h, odds a
     );
     assert.equal(await mini.locator(".fc-player .avatar").count(), 0);
     dialog = await open(football.id);
-    assert.equal(await dialog.locator(".match-overview-identities .avatar").count(), 2);
-    assert.equal(
-      await dialog.locator(".match-overview-side:last-child .match-overview-person").evaluate((el) => getComputedStyle(el).flexDirection),
-      "row-reverse",
-    );
+    assert.equal(await dialog.locator(".match-overview-identities .avatar").count(), 0);
+    assert.equal(await dialog.locator(".match-overview-identities .match-overview-person").count(), 2);
+    assert.equal(await dialog.locator(".match-overview-identities .match-main-score .score").count(), 1);
     assert.equal(await dialog.locator(".match-odds-outcome").count(), 3);
     const oddsY = await dialog
       .locator(".match-odds-outcome > b")

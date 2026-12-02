@@ -227,6 +227,13 @@ export function mergePlayer(db, source, target, user) {
     target,
     source,
   );
+  db.prepare("UPDATE OR IGNORE player_match_portraits SET player_id=? WHERE player_id=?").run(target, source);
+  db.prepare(`INSERT OR IGNORE INTO doubles_match_portraits(competition_id,player_a,player_b,slot,photo)
+    SELECT competition_id, MIN(@target, CASE WHEN player_a=@source THEN player_b ELSE player_a END),
+      MAX(@target, CASE WHEN player_a=@source THEN player_b ELSE player_a END), slot, photo
+    FROM doubles_match_portraits WHERE (player_a=@source OR player_b=@source)
+      AND player_a<>@target AND player_b<>@target`).run({ source, target });
+  db.prepare("DELETE FROM doubles_match_portraits WHERE player_a=? OR player_b=?").run(source, source);
   const pools = db
     .prepare(
       "SELECT DISTINCT game,format FROM matches WHERE id IN(SELECT match_id FROM match_players WHERE player_id=?)",

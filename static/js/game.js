@@ -506,6 +506,8 @@ APP.run(async () => {
         f = c.fixtures.find((f) => f.id === Number(APP.params.get("fixture")));
       if (!f || f.status !== "ready")
         throw new Error("This fixture is not ready.");
+      const preview = await APP.api(`fixtures/${f.id}/preview`);
+      if (!preview.permissions.record) throw new Error("This fixture is unavailable for recording.");
       fixed = { c, f };
       recordFormat = c.format;
       savedSides = [f.a, f.b].map((id) => {

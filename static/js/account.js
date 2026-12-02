@@ -161,6 +161,11 @@ APP.run(async () => {
     }
   };
   avatars();
+  if (me.approved) {
+    const { mountMatchPhotoEditor, mountFriendlyDoublesPhotos } = await import("./match-photo-editor.js");
+    const editor = mountMatchPhotoEditor($("#avatar-preview").closest(".avatar-editor"), "me/match-portraits");
+    mountFriendlyDoublesPhotos(editor);
+  }
   const notificationLabels = [
     ["submitted", "Result submissions"],
     ["accepted", "Accepted results"],

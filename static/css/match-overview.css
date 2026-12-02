@@ -200,106 +200,152 @@ dialog.dialog.match-overview-dialog {
 .match-overview-meta time {
   margin-left: auto;
 }
+.match-overview-hero {
+  --summary-inset: clamp(10px, 2vw, 22px);
+  --summary-center: clamp(3.5rem, 20%, 10rem);
+}
 .match-overview-identities,
+.match-overview-photo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--summary-center) minmax(0, 1fr);
+  column-gap: clamp(4px, 1vw, 14px);
+}
+.match-overview-photo-row {
+  align-items: end;
+  margin-top: 18px;
+  padding-inline: calc(var(--summary-inset) + 1px);
+}
+.match-overview-side[data-side="0"],
+.match-overview-poses[data-side="0"] { grid-column: 1; }
+.match-overview-side[data-side="1"],
+.match-overview-poses[data-side="1"] { grid-column: 3; }
+.match-overview-poses {
+  grid-row: 1;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  min-width: 0;
+}
+.match-overview-poses > span {
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  min-width: 0;
+  width: 100%;
+}
+.match-overview-poses[data-format="doubles"]:not([data-pair]),
+.match-overview-players[data-format="doubles"] {
+  justify-self: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(3px, 1vw, 12px);
+}
+.match-overview-poses[data-format="doubles"]:not([data-pair]),
+.match-overview-side > .match-overview-players[data-format="doubles"] {
+  width: min(100%, 19rem);
+}
+.match-outcome-portrait {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: clamp(105px, 26vw, 265px);
+  object-fit: contain;
+  object-position: center bottom;
+}
+.match-outcome-profile { max-height: clamp(54px, 12vw, 112px); }
+.match-pose-silhouette {
+  position: relative;
+  display: block;
+  width: min(100%, clamp(50px, 10vw, 128px));
+  aspect-ratio: 1;
+  color: var(--muted);
+  opacity: .42;
+}
+.match-pose-silhouette::before,
+.match-pose-silhouette::after {
+  position: absolute;
+  content: "";
+  background: currentColor;
+}
+.match-pose-silhouette::before {
+  inset: 8% 31% 52%;
+  border-radius: 50%;
+}
+.match-pose-silhouette::after {
+  inset: 51% 5% 0;
+  border-radius: 48% 48% 8% 8% / 84% 84% 16% 16%;
+}
+.match-score-silhouette { width: 32px; }
+.match-overview-side,
+.match-overview-players {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  align-content: start;
+  justify-items: center;
+  text-align: center;
+}
+.match-overview-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  justify-items: center;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: clamp(.83rem, 2vw, 1.22rem);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.match-overview-person .nationality-flags {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.match-overview-person .country-flag {
+  width: clamp(17px, 4vw, 24px);
+  height: auto;
+}
+.match-overview-club .match-team-label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 6px;
+}
+.match-overview-club .match-team-name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .78rem;
+  color: var(--muted);
+}
+.match-overview-club .catalog-stock-icon {
+  width: clamp(20px, 4vw, 36px);
+  height: clamp(20px, 4vw, 36px);
+}
+.match-before-elo {
+  font-size: clamp(.7rem, 1.4vw, .85rem);
+  color: var(--muted);
+}
+.match-overview-score {
+  margin: 18px 0 12px;
+  padding: clamp(12px, 2vw, 20px) var(--summary-inset);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.match-overview-photo-row + .match-overview-score { margin-top: 0; }
+.match-overview-identities + :is(.tennis-scoreboard, .smash-scoreboard, .match-score-detail) { margin-top: 16px; }
+.match-overview-score .match-score-detail { text-align: center; }
+.match-overview-preview .form-actions { justify-content: center; }
 .match-context-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   margin-top: 20px;
-}
-.match-overview-side {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-.match-overview-side:last-child {
-  text-align: right;
-  justify-items: end;
-}
-.match-overview-person {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  font-size: 1.15rem;
-  font-weight: 600;
-  color: var(--ink);
-  text-decoration: none;
-}
-.match-overview-person > span:last-child {
-  display: grid;
-  gap: 5px;
-  overflow-wrap: anywhere;
-}
-.match-overview-side:last-child .match-overview-person {
-  flex-direction: row-reverse;
-}
-.match-overview-side:last-child .match-overview-person > span:last-child {
-  justify-items: end;
-}
-.match-before-elo {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.match-overview-score {
-  margin: 24px 0 12px;
-  padding: 24px 18px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-}
-.match-overview-score .fc-scoreline {
-  display: grid;
-  width: 100%;
-  font-size: 1.1rem;
-  gap: 14px;
-}
-.match-overview-score .fc-scoreline .score {
-  font-size: 2.5rem;
-}
-.match-overview-score .fc-scoreline .catalog-stock-icon {
-  width: 44px;
-  height: 44px;
-}
-.match-overview-score .match-team-label {
-  flex-direction: column;
-  text-align: center;
-  min-width: 0;
-  max-width: 10rem;
-  position: relative;
-  justify-self: center;
-}
-.match-overview-score .match-team-name {
-  display: none;
-}
-.match-overview-score .fc-overview-line {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
-}
-.fc-overview-team {
-  min-width: 0;
-  color: var(--muted);
-  font-size: .8rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.fc-overview-team:nth-child(2) { text-align: right; }
-.fc-overview-line .fc-player { font-weight: 700; }
-.fc-overview-line .fc-player:last-child { text-align: left; }
-@media (min-width: 701px) {
-  .fc-overview-line .match-score-person {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .fc-overview-line .fc-player:last-child .match-score-person {
-    flex-direction: row-reverse;
-  }
-  .fc-overview-line .match-score-person .avatar {
-    width: 40px;
-    height: 40px;
-    font-size: .8rem;
-  }
 }
 .match-overview-score .tennis-score-row {
   min-height: 48px;
@@ -492,9 +538,6 @@ dialog.dialog.match-overview-dialog {
   background: var(--accent-soft);
 }
 @media (max-width: 700px) {
-  .fc-overview-line .match-score-person > span[aria-hidden="true"] {
-    display: none;
-  }
   .match-table .match-result {
     min-width: 0;
   }
@@ -508,33 +551,6 @@ dialog.dialog.match-overview-dialog {
   }
   .match-overview-dialog .dialog-body {
     padding: 16px;
-  }
-  .match-overview-identities,
-  .match-context-grid {
-    gap: 14px;
-  }
-  .match-overview-person {
-    font-size: 0.9rem;
-    align-items: flex-start;
-  }
-  .match-overview-person .avatar {
-    width: 30px;
-    height: 30px;
-    flex: none;
-  }
-  .match-overview-score {
-    padding: 16px 10px;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) {
-    font-size: 0.9rem;
-    gap: 6px;
-  }
-  .match-overview-score .fc-scoreline .score {
-    font-size: 1.8rem;
-  }
-  .match-overview-score .fc-scoreline .catalog-stock-icon {
-    width: 26px;
-    height: 26px;
   }
   .match-overview-meta time {
     margin-left: 0;
@@ -562,20 +578,32 @@ dialog.dialog.match-overview-dialog {
 }
 
 .match-main-score {
+  grid-column: 2;
+  grid-row: 1;
+  place-self: center;
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 24px;
-  margin-bottom: 20px;
-  font-size: 2.8rem;
+  gap: clamp(4px, 1vw, 14px);
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+  font-size: clamp(1.2rem, 4.1vw, 2.8rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
-.match-main-score > span {
-  font-size: 1.5rem;
+.match-main-score > span:not(.score) {
+  font-size: .6em;
   color: var(--muted);
 }
+.match-main-score .score {
+  white-space: normal;
+  font-size: inherit;
+}
+.match-main-score .fc-shootout { font-size: .66em; }
+.match-main-score .red-cards { vertical-align: middle; }
+.match-overview-preview .match-main-score { font-size: 1.35rem; }
 .match-odds-explainer {
   margin: 12px 0;
   font-size: 0.8rem;
@@ -618,53 +646,6 @@ dialog.dialog.match-overview-dialog {
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(7rem, 1fr);
 }
 @media (max-width: 640px) {
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    row-gap: 8px;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) .fc-player {
-    text-align: center;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) > :nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) > :nth-child(5) {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) > :nth-child(2) {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: center;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) > :nth-child(4) {
-    grid-column: 3;
-    grid-row: 2;
-    justify-self: center;
-  }
-  .match-overview-score .fc-scoreline:not(.fc-overview-line) .score {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-  .match-overview-score .fc-overview-line {
-    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-    gap: 6px 4px;
-    font-size: .72rem;
-  }
-  .match-overview-score .fc-overview-line > :nth-child(1) { grid-column: 1 / 3; grid-row: 1; text-align: center; }
-  .match-overview-score .fc-overview-line > :nth-child(2) { grid-column: 1; grid-row: 2; }
-  .match-overview-score .fc-overview-line > :nth-child(3) { grid-column: 2; grid-row: 2; }
-  .match-overview-score .fc-overview-line > :nth-child(4) { grid-column: 3; grid-row: 2; }
-  .match-overview-score .fc-overview-line > :nth-child(5) { grid-column: 4; grid-row: 2; }
-  .match-overview-score .fc-overview-line > :nth-child(6) { grid-column: 5; grid-row: 2; }
-  .match-overview-score .fc-overview-line > :nth-child(7) { grid-column: 4 / 6; grid-row: 1; text-align: center; }
-  .match-overview-score .fc-overview-team {
-    font-size: .66rem;
-  }
-  .match-overview-score .fc-overview-line .score {
-    font-size: 1.35rem;
-  }
   .record-timing {
     padding: 16px 12px;
   }

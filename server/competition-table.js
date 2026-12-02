@@ -1,5 +1,6 @@
 import { lowerIsBetter } from "../static/js/standings-stats.js";
 import { isBracketFixture } from "../static/js/bracket-picks.js";
+import { isStagedLeague } from "./staged-pickleball.js";
 
 export function qualificationChanges(qualifiers, fixtures) {
   const qualified = new Set(qualifiers);
@@ -23,7 +24,7 @@ export const orderedCriteria = (criteria) =>
 function compareStat(a, b, key) {
   return lowerIsBetter(key) ? a[key] - b[key] : b[key] - a[key];
 }
-export function rankTable(rows, fixtures, criteria, football, random = null) {
+export function rankTable(rows, fixtures, criteria, football, random = null, percentageFirst = false) {
   const by = new Map(rows.map((r) => [r.entry, r]));
   for (const row of rows) {
     row.points = football ? row.w * 3 + row.d : row.w;
@@ -34,7 +35,7 @@ export function rankTable(rows, fixtures, criteria, football, random = null) {
     row.sets_difference = row.difference;
     row.head_to_head = 0;
   }
-  const order = orderedCriteria(criteria);
+  const order = percentageFirst ? criteria : orderedCriteria(criteria);
   const beforeH2H = order.slice(0, order.indexOf("head_to_head"));
   for (const f of order.includes("head_to_head") ? fixtures : []) {
     if (f.no_contest) continue;
@@ -65,6 +66,28 @@ export function rankTable(rows, fixtures, criteria, football, random = null) {
     position: i + 1,
     tiedWithPrevious: i > 0 && compare(rows[i - 1], r) === 0,
   }));
+}
+
+export function orderTiedRows(rows, key, label, decisions) {
+  let tied = [];
+  const ordered = [];
+  for (const [index, row] of rows.entries()) {
+    tied.push(row);
+    if (rows[index + 1]?.tiedWithPrevious) continue;
+    while (tied.length > 1) {
+      const pool = `${key}-${ordered.length + 1}`;
+      const allowed = tied.map((candidate) => candidate.entry);
+      const selected = decisions[pool]?.[0];
+      if (!allowed.includes(selected)) return { pending: {
+        pool, label: `${label} · position ${ordered.length + 1}`, count: 1, fixed: [], allowed, rows: tied,
+      } };
+      ordered.push(tied.find((candidate) => candidate.entry === selected));
+      tied = tied.filter((candidate) => candidate.entry !== selected);
+    }
+    ordered.push(tied[0]);
+    tied = [];
+  }
+  return { rows: ordered };
 }
 
 export function boundary(rows, count, pool, decisions = {}) {
@@ -109,6 +132,7 @@ export function crossGroupTable(tables, settings, random = null) {
 function conferencePlan(c, rows, decisions) {
   const pending = [],
     seeds = [];
+  const uva = isStagedLeague(c);
   // Keep the ordering the standings engine computed, rebuilding ties after subsetting.
   const subset = (ids) => {
     const chosen = rows.filter((row) => ids.includes(row.entry));
@@ -130,6 +154,32 @@ function conferencePlan(c, rows, decisions) {
     return decision.selected;
   }
   for (const [i, conf] of c.settings.conferenceLayout.conferences.entries()) {
+    if (uva) {
+      const winners = [], runnersUp = [];
+      const slots = c.settings.conferenceLayout.divisionQualifiers;
+      const eligible = conf.divisions.flatMap((div) => div.entries)
+        .filter((id) => rows.some((row) => row.entry === id && !row.withdrawn));
+      for (const [j, division] of conf.divisions.entries()) {
+        const ids = division.entries.filter((id) => eligible.includes(id));
+        if (ids.length < slots) continue;
+        const [winner] = choose(ids, 1, `@division-${i}-${j}`, `${conf.name} · ${division.name} winner`);
+        if (!winner) continue;
+        winners.push(winner);
+        if (slots > 1) runnersUp.push(...choose(ids.filter((id) => id !== winner), slots - 1,
+          `@runner-up-${i}-${j}`, `${conf.name} · ${division.name} qualifiers`));
+      }
+      if (winners.length !== conf.divisions.length || runnersUp.length !== conf.divisions.length * (slots - 1)) continue;
+      const candidates = eligible.filter((id) => !winners.includes(id) && !runnersUp.includes(id));
+      const count = c.settings.conferenceLayout.wildcards;
+      if (candidates.length < count) continue;
+      const wildcards = count ? choose(candidates, count, `@wildcards-${i}`, `${conf.name} wild cards`) : [];
+      if (wildcards.length !== count) continue;
+      const top = orderTiedRows(subset(winners), `@top-seed-${i}`, `${conf.name} · division winners`, decisions);
+      const rest = orderTiedRows(subset([...runnersUp, ...wildcards]), `@other-seed-${i}`, `${conf.name} · runners-up and wild card`, decisions);
+      for (const group of [top, rest]) if (group.pending) pending.push(group.pending);
+      if (top.rows && rest.rows) seeds.push([...top.rows, ...rest.rows].map((row) => row.entry));
+      continue;
+    }
     const winners = conf.divisions.flatMap((div, j) =>
       choose(
         div.entries,
@@ -151,6 +201,12 @@ function conferencePlan(c, rows, decisions) {
         : [];
     seeds.push([...subset(winners), ...subset(extras)].map((r) => r.entry));
   }
+  let combinedSeeds;
+  if (uva && !pending.length && c.settings.conferenceLayout.calendar.playoffMode === "combined") {
+    const combined = orderTiedRows(subset(seeds.flat()), "@combined-seed", "Combined playoff seeding", decisions);
+    if (combined.pending) pending.push(combined.pending);
+    else combinedSeeds = combined.rows.map((row) => row.entry);
+  }
   return {
     direct: seeds.flat(),
     extra: [],
@@ -158,6 +214,7 @@ function conferencePlan(c, rows, decisions) {
     pending,
     selected: seeds.flat(),
     conferenceSeeds: seeds,
+    combinedSeeds,
   };
 }
 export function qualificationPlan(

@@ -13,7 +13,14 @@ import {
   qualificationChanges,
   qualificationPlan,
   crossGroupTable,
+  orderTiedRows,
 } from "./competition-table.js";
+import { scopedStandings } from "../static/js/standings-scopes.js";
+import {
+  isStagedLeague, validateStagedLayout, stagedSchedule, pairSwissTeams, stagedFixtureWindow,
+  stagedCalendar,
+} from "./staged-pickleball.js";
+import { STAGED_LEAGUE } from "../static/js/league-calendar.js";
 import { validatePickleballFormat } from "./scoring.js";
 import { bracketSeedOrder, isBracketFixture } from "../static/js/bracket-picks.js";
 import { aggregateRounds } from "../static/js/aggregate-rounds.js";
@@ -66,6 +73,10 @@ export function fixturePlayers(db, fixtureId, entryId) {
           "SELECT player_id FROM entrant_players WHERE entry_id=? ORDER BY player_id",
         )
         .all(entryId);
+}
+
+export function canRecordFixture(db, competition, playerIds, user) {
+  return Boolean(user && (playerIds.includes(user.player_id) || organizer(db, user, competition)));
 }
 
 export function replacePlayer(
@@ -184,6 +195,7 @@ export function fixtureList(db, id) {
     .get(id);
   const game = competition?.game,
     rules = json(competition?.settings);
+  const uva = isStagedLeague({ settings: rules });
   const finalRound = aggregateFinalRound(db, id, rules);
   const losersFinal = losersFinalRound(db, id);
   return db
@@ -196,6 +208,7 @@ export function fixtureList(db, id) {
       const bestOfKey = fixtureBestOfKey(rules, f, losersFinal);
       return {
         ...f,
+        ...(uva ? { window: stagedFixtureWindow({ settings: rules }, f) } : {}),
         forfeit: f.forfeited || f.forfeit,
         bestOf: fixtureBestOf(rules, f, losersFinal),
         bestOfKey,
@@ -477,6 +490,53 @@ function fixture(db, c, stage, pool, round, label, a, b, conditional = 0) {
 }
 const win = (id) => ({ fixture: id, outcome: "winner" }),
   lose = (id) => ({ fixture: id, outcome: "loser" });
+function stagedPlayoffBracket(db, c, seeds, overallOrder, now) {
+  function playBracket(entries, startRound, conference = "") {
+    if (entries.length === 1) return { winner: entries[0], round: startRound };
+    let size = 1;
+    while (size < entries.length) size *= 2;
+    let slots = bracketSeedOrder(size).map((seed) => entries[seed - 1]);
+    let round = startRound;
+    while (slots.length > 1) {
+      const next = [];
+      for (let index = 0; index < slots.length; index += 2) {
+        const a = slots[index], b = slots[index + 1];
+        if (!a || !b) {
+          next.push(a || b);
+          continue;
+        }
+        const final = slots.length === 2;
+        const stage = final ? conference ? "semifinal" : "final" : "knockout";
+        const label = conference
+          ? conference + (final ? " · Final" : ` · Round ${round}`)
+          : final ? "Championship" : `Round ${round}`;
+        next.push(win(fixture(db, c, stage, "W", round, label, a, b)));
+      }
+      slots = next;
+      round++;
+    }
+    return { winner: slots[0], round };
+  }
+
+  if (c.settings.conferenceLayout.calendar.playoffMode === "combined") {
+    playBracket(overallOrder, 1);
+    c.settings.publishedPlayoffSeeds = [overallOrder];
+  } else {
+    const finalists = seeds.map((entries, index) =>
+      playBracket(entries, 1, c.settings.conferenceLayout.conferences[index].name));
+    playBracket(finalists.map((finalist) => finalist.winner),
+      Math.max(...finalists.map((finalist) => finalist.round)));
+    c.settings.publishedPlayoffSeeds = seeds;
+  }
+  c.settings.playoffSeedsPublished = now;
+  db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+  const qualified = new Set(c.settings.publishedPlayoffSeeds.flat());
+  const players = entries(db, c.id).filter((entry) => qualified.has(entry.id))
+    .flatMap((entry) => entry.players.map((player) => player.id));
+  notify(db, c.game, players, "competition", c.name + " · playoff seeds are published",
+    `/competition.html?game=${c.game}&id=${c.id}`);
+}
+
 export function avoidGroupRematches(ids, tables, c) {
   if (c.kind !== "groups" || Object.keys(tables).length < 2) return ids;
   let size = 2,
@@ -750,17 +810,21 @@ export function draw(db, c, user) {
   if (c.kind === "league" && c.settings.conferenceLayout) {
     const layout = c.settings.conferenceLayout;
     validateConferences(layout, ids);
-    for (const f of conferenceSchedule(layout))
-      fixture(
+    const uva = isStagedLeague(c);
+    if (uva) validateStagedLayout(layout);
+    for (const f of uva ? stagedSchedule(layout) : conferenceSchedule(layout)) {
+      const id = fixture(
         db,
         c,
         "league",
         "",
         f.round,
-        `Round ${f.round} · ${f.category}`,
+        uva ? f.label : `Round ${f.round} · ${f.category}`,
         f.a,
         f.b,
       );
+      if (uva && !f.a) db.prepare("UPDATE fixtures SET status='unreleased' WHERE id=?").run(id);
+    }
   } else if (c.kind === "league") league(db, c, ids);
   else if (c.kind === "groups") {
     assert(
@@ -815,6 +879,7 @@ export function standings(
   pool = "",
   onlyFixtures = null,
   before = null,
+  includeAllEntries = false,
 ) {
   const fs = db
     .prepare(
@@ -826,6 +891,7 @@ export function standings(
     );
   const ids = new Set(fs.flatMap((f) => [f.a, f.b]).filter(Boolean));
   const rosters = new Map(entries(db, c.id).map((e) => [e.id, e]));
+  if (includeAllEntries) for (const id of rosters.keys()) ids.add(id);
   const cutoff = before && (before.played_at ?? before.submitted);
   const earlierMatchIds = before?.id != null
     ? new Set(db.prepare(`SELECT id FROM match_chronology WHERE position <
@@ -868,6 +934,7 @@ export function standings(
       entry: id,
       players,
       seatHistory,
+      ...(isStagedLeague(c) ? { withdrawn: Boolean(roster.withdrawn) } : {}),
       played: 0,
       w: 0,
       d: 0,
@@ -934,9 +1001,52 @@ export function standings(
   }
   const fc =
     db.prepare("SELECT kind FROM games WHERE slug=?").get(c.game).kind === "fc";
-  return rankTable(rows, completed, c.settings.tieBreaks, fc);
+  return rankTable(rows, completed, c.settings.tieBreaks, fc, null, isStagedLeague(c));
 }
-export function progress(db, c) {
+function qualificationDecisions(db, id) {
+  return Object.fromEntries(db.prepare("SELECT pool,entries FROM qualifications WHERE competition_id=?")
+    .all(id).map((row) => [row.pool, json(row.entries, [])]));
+}
+
+function swissRelease(db, c, fixtures, decisions, now) {
+  const slots = fixtures.filter((f) => f.status === "unreleased");
+  if (!slots.length) return null;
+  const round = slots[0].round;
+  if (now < stagedCalendar(c).weeks[round - 1].opens) return null;
+  const earlier = fixtures.filter((f) => f.stage === "league" && f.round < round);
+  if (earlier.some((f) => f.status !== "completed")) return null;
+  const rows = standings(db, c, "", earlier.map((f) => f.id), null, true);
+  const layout = c.settings.conferenceLayout;
+  const elo = layout.calendar.swissOrder === "elo";
+  const ratings = elo ? new Map(db.prepare(`SELECT ep.entry_id, AVG(COALESCE(r.elo,1000)) rating
+    FROM entrant_players ep LEFT JOIN ratings r ON r.player_id=ep.player_id AND r.game=? AND r.format=?
+    WHERE ep.competition_id=? GROUP BY ep.entry_id`).all(c.game, c.format, c.id).map((row) => [row.entry_id, row.rating])) : null;
+  const rankings = layout.conferences.map((conference, index) => {
+    const scoped = scopedStandings(rows, conference.divisions.flatMap((division) => division.entries));
+    if (elo) {
+      const ranked = scoped.map((row) => ({ ...row, pairingValue: ratings.get(row.entry) ?? 1000 }));
+      return { rows: ranked.sort((a, b) => b.pairingValue - a.pairingValue) };
+    }
+    return orderTiedRows(scoped.map((row) => ({ ...row, pairingValue: row.pct })),
+      `@swiss-${round}-${index}`, `${conference.name} · Swiss seeding`, decisions);
+  });
+  const pending = rankings.flatMap((ranking) => ranking.pending ? [ranking.pending] : []);
+  if (pending.length) return { pending };
+  const kinds = stagedCalendar(c).weeks;
+  const previous = earlier.filter((f) => kinds[f.round - 1].kind === "swiss");
+  return {
+    slots: slots.filter((f) => f.round === round),
+    pairs: pairSwissTeams(rankings[0].rows, rankings[1].rows, previous),
+  };
+}
+
+export function advanceStagedLeagues(db, now = Date.now()) {
+  const leagues = db.prepare(`SELECT id FROM competitions WHERE state='active'
+    AND json_extract(settings,'$.conferenceLayout.preset')=?`).all(STAGED_LEAGUE);
+  for (const { id } of leagues) db.transaction(() => progress(db, getCompetition(db, id), now))();
+}
+
+export function progress(db, c, now = Date.now()) {
   const latest = new Map((c.settings.tieRounds || []).map((r) => [r.pool, r]));
   for (const [pool, r] of latest) {
     const fs = r.fixtures.map((id) =>
@@ -1011,6 +1121,18 @@ export function progress(db, c) {
   const fs = db
     .prepare("SELECT * FROM fixtures WHERE competition_id=? ORDER BY id")
     .all(c.id);
+  if (isStagedLeague(c)) {
+    const swiss = swissRelease(db, c, fs, qualificationDecisions(db, c.id), now);
+    if (swiss?.pairs) {
+      assert(swiss.pairs.length === swiss.slots.length, "Could not pair every Swiss entrant.");
+      const update = db.prepare("UPDATE fixtures SET a=?,b=?,status='ready' WHERE id=? AND status='unreleased'");
+      swiss.slots.forEach((slot, index) => update.run(...swiss.pairs[index], slot.id));
+      audit(db, null, "competition.swiss-release", c.id, { round: swiss.slots[0].round });
+      const players = entries(db, c.id).flatMap((entry) => entry.players.map((player) => player.id));
+      notify(db, c.game, players, "competition", c.name + " · " + swiss.slots[0].label + " pairings are published",
+        `/competition.html?game=${c.game}&id=${c.id}`);
+    }
+  }
   const prelim = fs.filter((f) => ["league", "group"].includes(f.stage));
   const knockout = fs.filter(
     (f) => !["league", "group", "tiebreak"].includes(f.stage),
@@ -1030,21 +1152,14 @@ export function progress(db, c) {
         qualificationCount(c) <= rows.length,
         "Qualifier count exceeds entries.",
       );
-    const decisions = Object.fromEntries(
-      db
-        .prepare(
-          "SELECT pool,entries FROM qualifications WHERE competition_id=?",
-        )
-        .all(c.id)
-        .map((row) => [row.pool, json(row.entries, [])]),
-    );
+    const decisions = qualificationDecisions(db, c.id);
     const plan = qualificationPlan(c, tables, decisions);
-    if (!plan.pending.length) {
-      const qualified = plan.conferenceSeeds
-        ? conferenceBracketSeeds(plan.conferenceSeeds)
-        : avoidGroupRematches(plan.selected, tables, c);
+    if (!plan.pending.length && (!isStagedLeague(c) || plan.selected.length === c.settings.playoffCount)) {
       const before = Math.max(...fs.map((f) => f.id));
-      bracket(db, c, qualified);
+      if (isStagedLeague(c)) stagedPlayoffBracket(db, c, plan.conferenceSeeds, plan.combinedSeeds, now);
+      else bracket(db, c, plan.conferenceSeeds
+        ? conferenceBracketSeeds(plan.conferenceSeeds)
+        : avoidGroupRematches(plan.selected, tables, c));
       const children = db
         .prepare("SELECT id FROM fixtures WHERE competition_id=? AND id>?")
         .all(c.id, before);
@@ -1056,7 +1171,7 @@ export function progress(db, c) {
             p.id,
             child.id,
           );
-      return progress(db, c);
+      return progress(db, c, now);
     }
   }
   const all = db
@@ -1155,12 +1270,7 @@ export function serializeCompetition(db, c) {
   const tables = Object.fromEntries(
     pools.map((pool) => [pool, standings(db, c, pool)]),
   );
-  const decisions = Object.fromEntries(
-    db
-      .prepare("SELECT pool,entries FROM qualifications WHERE competition_id=?")
-      .all(c.id)
-      .map((row) => [row.pool, json(row.entries, [])]),
-  );
+  const decisions = qualificationDecisions(db, c.id);
   const prelim = fs.filter((f) => ["league", "group"].includes(f.stage));
   const plan = qualificationPlan(c, tables, decisions);
   const prelimComplete =
@@ -1210,7 +1320,18 @@ export function serializeCompetition(db, c) {
         .filter(Boolean),
       { extraTieBreaks: c.settings.extraTieBreaks || ["difference", "for"] },
     ),
-    qualificationPending: prelimComplete ? plan.pending : [],
+    qualificationPending: prelimComplete ? plan.pending
+      : isStagedLeague(c) ? swissRelease(db, c, fs, decisions, Date.now())?.pending || [] : [],
+    ...(isStagedLeague(c) ? {
+      leagueCalendar: {
+        ...stagedCalendar(c),
+        swissAwaiting: [...new Set(fs.filter((f) => f.status === "unreleased").map((f) => f.round))],
+        qualificationShortfall: prelimComplete && !plan.pending.length && plan.selected.length < c.settings.playoffCount,
+        ...(c.settings.playoffSeedsPublished ? {
+          attendanceCloses: Math.min(c.settings.playoffSeedsPublished + 86400000, stagedCalendar(c).playoffs.opens),
+        } : {}),
+      },
+    } : {}),
     regularSeasonQualifiers,
     qualificationChanges: finalQualificationChanges(c, fs, standingsPlan),
     entries: es.map((entry) => {
@@ -1265,5 +1386,8 @@ export function competitionNamesFor(viewer, competition) {
     standings: Object.fromEntries(Object.entries(competition.standings)
       .map(([pool, rows]) => [pool, standingsNamesFor(viewer, rows)])),
     extraStandings: standingsNamesFor(viewer, competition.extraStandings),
+    qualificationPending: competition.qualificationPending.map((item) => ({
+      ...item, rows: standingsNamesFor(viewer, item.rows || []),
+    })),
   };
 }

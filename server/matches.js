@@ -1,5 +1,6 @@
 import {
   fixturePlayers,
+  canRecordFixture,
   fixtureBestOf,
   losersFinalRound,
   aggregateFinalRound,
@@ -13,6 +14,7 @@ import { organizer } from "./db.js";
 import { ratingProgress, ESTABLISHED_MATCHES } from "./ratings.js";
 import { catalogImage, smashMedia } from "./catalog-images.js";
 import { playerFor, profileNationalities } from "./profile.js";
+import { isStagedLeague, stagedFixtureWindow } from "./staged-pickleball.js";
 export function members(db, id) {
   return db
     .prepare(
@@ -376,6 +378,13 @@ function prepare(db, game, body, user, correction = null) {
     );
     c = getCompetition(db, f.competition_id);
     assert(c.game === game, "Wrong game for fixture.");
+    if (!correction && isStagedLeague(c)) {
+      const now = Date.now(), played = body.played_at ?? now;
+      const window = stagedFixtureWindow(c, f);
+      assert(now >= window.opens && played >= window.opens && played < window.closes,
+        "Enter a played time within the fixture's scheduled window.", 409);
+      assert(now < window.closes || organizer(db, user, c), "This fixture's reporting deadline has passed. Contact the organizer.", 409);
+    }
     assert(
       correction ||
         !db.prepare("SELECT 1 FROM matches WHERE fixture_id=?").get(f.id),
@@ -407,8 +416,8 @@ function prepare(db, game, body, user, correction = null) {
     "Every participant must be different.",
   );
   assert(
-    admin(db, user, game) || sides.flat().includes(user.player_id),
-    "Only participants or relevant admins may submit.",
+    c ? canRecordFixture(db, c, sides.flat(), user) : admin(db, user, game) || sides.flat().includes(user.player_id),
+    c ? "Only participants, the organizer, or relevant admins may report this fixture." : "Only participants or relevant admins may submit.",
     403,
   );
   for (const id of sides.flat())
@@ -647,6 +656,8 @@ function rewindFixture(db, m) {
 export function edit(db, id, body, user, voided = false) {
   const m = getMatch(db, id),
     isAdmin = admin(db, user, m.game);
+  const c = m.competition_id ? getCompetition(db, m.competition_id) : null;
+  const f = m.fixture_id ? db.prepare("SELECT * FROM fixtures WHERE id=?").get(m.fixture_id) : null;
   assert(
     m.revision === Number(body.revision),
     "This result changed. Reload before editing.",
@@ -657,6 +668,7 @@ export function edit(db, id, body, user, voided = false) {
     "This result is locked by a downstream submission.",
     409,
   );
+  assert(!(f?.stage === "league" && c?.settings.publishedPlayoffSeeds), "Regular-season results are locked after playoff seeds are published.", 409);
   if (m.forfeit) {
     assert(voided && isAdmin, "Only an admin may void a forfeit.", 403);
     assert(m.status !== "voided", "This forfeit was already voided.");
@@ -678,10 +690,6 @@ export function edit(db, id, body, user, voided = false) {
     403,
   );
   assert(m.status !== "voided", "This result has been voided.");
-  const c = m.competition_id ? getCompetition(db, m.competition_id) : null;
-  const f = m.fixture_id
-    ? db.prepare("SELECT * FROM fixtures WHERE id=?").get(m.fixture_id)
-    : null;
   const previousScore = json(m.score);
   let score = body.score || previousScore;
   if (json(m.rules).kind === "tennis" && previousScore.surface && score.surface === undefined)
@@ -832,6 +840,11 @@ export function forfeit(
   const kind = db
     .prepare("SELECT kind FROM games WHERE slug=?")
     .get(c.game).kind;
+  if (isStagedLeague(c) && games === undefined) {
+    const wins = (fixtureBestOf(c.settings, f) + 1) / 2;
+    const target = c.settings.target;
+    games = Array.from({ length: wins }, () => side === 0 ? { a: target, b: 0 } : { a: 0, b: target });
+  }
   let recorded = { a: 0, b: 0, score: {} };
   if (games !== undefined) {
     assert(

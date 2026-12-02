@@ -397,12 +397,12 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
     ]
       .filter(Boolean)
       .join(" · ");
-    const record = f.status === "ready" && !f.match_id;
-    const tag = f.match_id ? "button" : record ? "a" : "article";
+    const preview = f.status === "ready" && !f.match_id;
+    const tag = f.match_id || preview ? "button" : "article";
     const action = f.match_id
       ? `type="button" data-result-id="${f.match_id}"`
-      : record
-        ? `href="${esc(APP.url("game", { view: "record", fixture: f.id, competition: c.id }))}"`
+      : preview
+        ? `type="button" data-bracket-preview="${f.id}"`
         : "";
     const games =
       f.match_id && !f.forfeit && !f.no_contest
@@ -422,7 +422,7 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
       : games.length
         ? `${scoreType}: ${games.map((g) => `${g.a}–${g.b}`).join(", ")}. Series result: ${total}`
         : total;
-    const aria = `${n.label}: ${entrant(f, "a", true)} versus ${entrant(f, "b", true)}. ${scoreLabel}. ${state}${f.match_id ? ". View result" : record ? ". Record result" : ""}`;
+    const aria = `${n.label}: ${entrant(f, "a", true)} versus ${entrant(f, "b", true)}. ${scoreLabel}. ${state}${f.match_id ? ". View result" : preview ? ". View pre-match summary" : ""}`;
     const position = stacked
       ? ""
       : `left:${n.x}px;top:${n.y}px;width:${n.width}px;`;
@@ -433,9 +433,9 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
       ? `<button type="button" class="bt-score-preview-button" ${forfeitPosition} data-score-button="${f.id}" aria-expanded="false" aria-controls="${container.id}-score-popover" aria-label="${esc(scoreType + " for " + entrant(f, "a") + " versus " + entrant(f, "b"))}">${scoreType}</button>`
       : "";
     return `<${tag} class="bt-match ${pens ? "bt-has-penalties" : ""} ${n.right ? "bt-right" : ""} ${f.status === "bye" ? "bt-bye" : ""} ${f.stage === "final" ? "bt-final" : ""} ${f.status === "cancelled" ? "bt-cancelled" : ""}" ${action} ${tag === "article" ? 'tabindex="-1"' : ""} data-bracket-fixture="${f.id}" data-match-round="${n.round}" ${games.length ? `data-score-preview="${f.id}"` : ""} aria-label="${esc(aria)}" style="${position}height:${n.height}px">
-      <span class="bt-match-top"><span>${esc(n.label)}</span>${f.match_id || record ? '<span class="bt-open" aria-hidden="true">↗</span>' : ""}</span>
+      <span class="bt-match-top"><span>${esc(n.label)}</span>${f.match_id || preview ? '<span class="bt-open" aria-hidden="true">↗</span>' : ""}</span>
       ${sideMarkup(f, "a")}${sideMarkup(f, "b")}
-      <span class="bt-match-bottom"><span>${esc(f.forfeit ? state : detail || state)}</span>${detail && f.match_id && !f.forfeit && !f.score?.legScores ? `<span>${f.result_status === "accepted" ? "Final" : "Pending"}</span>` : ""}</span></${tag}>${scoresButton}${record && c.canManage && declareForfeit ? `<button type="button" class="bt-forfeit" ${forfeitPosition} data-bracket-forfeit="${f.id}" aria-label="Declare forfeit for ${esc(entrant(f, "a"))} versus ${esc(entrant(f, "b"))}">Forfeit</button>` : ""}`;
+      <span class="bt-match-bottom"><span>${esc(f.forfeit ? state : detail || state)}</span>${detail && f.match_id && !f.forfeit && !f.score?.legScores ? `<span>${f.result_status === "accepted" ? "Final" : "Pending"}</span>` : ""}</span></${tag}>${scoresButton}${preview && c.canManage && declareForfeit ? `<button type="button" class="bt-forfeit" ${forfeitPosition} data-bracket-forfeit="${f.id}" aria-label="Declare forfeit for ${esc(entrant(f, "a"))} versus ${esc(entrant(f, "b"))}">Forfeit</button>` : ""}`;
   }
   container.classList.add("bt-root");
   const views = [
@@ -737,6 +737,8 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
       UI.matchDialog(result.dataset.resultId).catch((error) =>
         UI.toast(error.message),
       );
+    const preview = e.target.closest("[data-bracket-preview]");
+    if (preview) UI.fixtureDialog(preview.dataset.bracketPreview).catch((error) => UI.toast(error.message));
   }
   container.addEventListener("click", click);
   const observer = new ResizeObserver(() => {
