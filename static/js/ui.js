@@ -744,17 +744,20 @@
     const separator = s.aet && !s.pens
       ? '<span class="fc-score-separator">-<small class="fc-extra-time">a.e.t.</small></span>'
       : "-";
+    if (options.headline) {
+      const goals = (side, total) => `<span class="match-overview-goals" data-side="${side}"><span>${total}${redCards(s.redCards?.[side])}</span>${s.pens ? `<small aria-label="${s.pens[side]} penalties scored">(${s.pens[side]})</small>` : ""}</span>`;
+      return `<span class="score">${goals(0, m.a_score)}<span>${separator}</span>${goals(1, m.b_score)}</span>`;
+    }
+    if (options.overview) return detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : "";
     const score = s.pens
       ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small> - ${m.b_score} <small>(${s.pens[1]})</small>${redCards(s.redCards?.[1])}</span>`
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
-    if (options.headline) return score;
-    if (options.overview) return detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : "";
     const player = (n) => sideWithPhotos(n, false);
     return `<div class="match-summary fc-scoreline${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
   }
   function redCards(count) {
     const n = Number.isInteger(count) ? Math.max(0, Math.min(5, count)) : 0;
-    return n ? `<span class="red-cards" aria-label="${n} red ${n === 1 ? "card" : "cards"}">${'<span class="red-card" aria-hidden="true"></span>'.repeat(n)}</span>` : "";
+    return n ? `<span class="red-cards" role="img" aria-label="${n} red ${n === 1 ? "card" : "cards"}">${'<span class="red-card" aria-hidden="true"></span>'.repeat(n)}</span>` : "";
   }
   function clubMark(team) {
     return team
@@ -815,7 +818,7 @@
       m.preview ? "Pre-match summary" : "Match result",
       renderMatchOverview(m, {
         score: (match, options) => score(match, { overview: true, ...options }),
-        status, smashDetails, button, clubMark,
+        status, smashDetails, button,
       }),
     );
     d.classList.add("match-overview-dialog");

@@ -38,6 +38,12 @@ test("clicking a result opens a large historical overview with form, h2h, odds a
   });
   const context = await browser.newContext({ timezoneId: "America/New_York" });
   const page = await context.newPage();
+  await page.route("**/test-crest/*.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 56"><path fill="#2474b5" d="M4 4h40v30L24 52 4 34z"/></svg>',
+    }),
+  );
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const login = await context.request.post(base + "/api/login", {
@@ -88,14 +94,22 @@ test("clicking a result opens a large historical overview with form, h2h, odds a
   for (const [code, name] of [
     ["OVRA", "Overview A"],
     ["OVRB", "Overview B"],
-  ])
+  ]) {
     await call("teams/eafc27", { code, name, overall: 80 });
+    const badge = app.db
+      .prepare("INSERT INTO team_badges(name,image,updated) VALUES(?,?,?)")
+      .run(name, `/test-crest/${code}.svg`, Date.now());
+    app.db
+      .prepare("INSERT INTO team_badge_links(code,gender,badge_id) VALUES(?,?,?)")
+      .run(code, "men", badge.lastInsertRowid);
+  }
   const teams = (await call("teams/eafc27", undefined, "GET")).rows;
   const football = await result("eafc27", {
     a: 3,
     b: 1,
     teamA: teams[0].id,
     teamB: teams[1].id,
+    redCards: [1, 5],
   });
   const league = await call("competitions", {
     game: "tennis",
@@ -174,6 +188,28 @@ test("clicking a result opens a large historical overview with form, h2h, odds a
     assert.equal(await dialog.locator(".match-overview-identities .avatar").count(), 0);
     assert.equal(await dialog.locator(".match-overview-identities .match-overview-person").count(), 2);
     assert.equal(await dialog.locator(".match-overview-identities .match-main-score .score").count(), 1);
+    assert.deepEqual(await dialog.locator(".match-overview-club").allTextContents(), [
+      "Overview A",
+      "Overview B",
+    ]);
+    const score = dialog.locator(".match-main-score");
+    const crests = score.locator(".match-overview-crest img");
+    await crests.evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+    const [left, right] = await crests.evaluateAll((images) =>
+      images.map((img) => img.getBoundingClientRect().toJSON()),
+    );
+    const goals = await score.locator(".score").boundingBox();
+    assert(left.right < goals.x && goals.x + goals.width < right.left);
+    const scoreCard = await dialog.locator(".match-overview-score").boundingBox();
+    assert(Math.abs(goals.x + goals.width / 2 - (scoreCard.x + scoreCard.width / 2)) < 1);
+    const redCards = score.getByRole("img", { name: "5 red cards" }).locator(".red-card");
+    assert.equal(await redCards.count(), 5);
+    const cards = await redCards.evaluateAll((elements) =>
+      elements.map((el) => el.getBoundingClientRect().toJSON()),
+    );
+    assert(cards.every((card, index) =>
+      card.x === cards[0].x && (index === 0 || card.top >= cards[index - 1].bottom),
+    ));
     assert.equal(await dialog.locator(".match-odds-outcome").count(), 3);
     const oddsY = await dialog
       .locator(".match-odds-outcome > b")
