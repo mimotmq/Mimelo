@@ -227,46 +227,74 @@ APP.run(async () => {
   search.type = "search";
   search.placeholder = "Find players by name or handle";
   search.setAttribute("aria-label", "Find competition entrants");
-  $("#comp-players").before(search);
-  async function loadPlayers(offset = 0) {
-    const p = await APP.api(
-      "players?offset=" +
-        offset +
-        "&limit=50&q=" +
-        encodeURIComponent(search.value),
-    );
-    $("#comp-players").innerHTML = p.rows
-      .map(
-        (p) =>
-          `<label class="player-option"><input type="checkbox" value="${p.id}" ${selected.has(p.id) ? "checked" : ""}>${UI.avatar(p.name)}<span class="player-option-copy"><b>${esc(p.name)}</b><span>${p.handle ? "@" + esc(p.handle) : "Fill-in player"}</span></span></label>`,
-      )
-      .join("");
-    $$("input", $("#comp-players")).forEach(
-      (box) =>
-        (box.onchange = () => {
-          const p1 = p.rows.find((p) => p.id === Number(box.value));
-          if (box.checked) {
-            selected.set(p1.id, p1);
-            if (!order.includes(p1.id)) order.push(p1.id);
-          } else selected.delete(p1.id);
-          preview();
-        }),
-    );
-    let nav = $("#entrant-pager");
-    if (!nav) {
-      nav = document.createElement("div");
-      nav.id = "entrant-pager";
-      $("#comp-players").after(nav);
-    }
-    UI.pager(nav, p, loadPlayers);
+  const players = $("#comp-players");
+  const { UVA, DC } = UI.playerGroupLabels;
+  const filters = document.createElement("div");
+  filters.className = "comp-entrant-filters";
+  filters.append(search);
+  players.before(filters);
+  search.insertAdjacentHTML("afterend", select("Player tag", "entrant-tag", [
+    ["", "All players"],
+    ["UVA", UVA],
+    ["DC", DC],
+    ["UVA,DC", `${UVA} or ${DC}`],
+    ["Other", "Untagged"],
+  ]));
+  const tagFilter = $("#field-entrant-tag");
+  const pageButtons = document.createElement("div");
+  pageButtons.id = "entrant-pager";
+  players.after(pageButtons);
+  const selectAll = $("#comp-select-all");
+  selectAll.textContent = "Select this page";
+  let playerRequest = 0, timer;
+  function setLoading(loading) {
+    players.inert = pageButtons.inert = loading;
+    selectAll.disabled = loading || !$("input", players);
+    players.setAttribute("aria-busy", String(loading));
   }
-  let timer;
+  async function loadPlayers(offset = 0) {
+    const current = ++playerRequest;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ offset, limit: 50, q: search.value });
+      if (tagFilter.value) params.set("groups", tagFilter.value);
+      const result = await APP.api("players?" + params);
+      if (current !== playerRequest) return;
+      players.innerHTML = result.rows.map((player) => {
+        const tags = ["UVA", "DC"].filter((tag) => player.profile?.markers?.includes(tag))
+          .map((tag) => UI.playerGroupLabels[tag]);
+        const identity = player.handle ? "@" + player.handle : "Fill-in player";
+        return `<label class="player-option"><input type="checkbox" value="${player.id}" ${selected.has(player.id) ? "checked" : ""}>${UI.avatar(player.name)}<span class="player-option-copy"><b>${esc(player.name)}</b><span>${esc([identity, ...tags].join(" · "))}</span></span></label>`;
+      }).join("") || UI.empty("No matching players.");
+      $$("input", players).forEach((box, index) => {
+        const player = result.rows[index];
+        box.onchange = () => {
+          if (box.checked) {
+            selected.set(player.id, player);
+            if (!order.includes(player.id)) order.push(player.id);
+          } else selected.delete(player.id);
+          preview();
+        };
+      });
+      UI.pager(pageButtons, result, loadPlayers);
+    } catch (error) {
+      if (current === playerRequest) {
+        players.innerHTML = UI.empty(error.message);
+        pageButtons.replaceChildren();
+      }
+    } finally {
+      if (current === playerRequest) setLoading(false);
+    }
+  }
   search.oninput = () => {
     clearTimeout(timer);
-    timer = setTimeout(
-      () => loadPlayers().catch((e) => UI.toast(e.message)),
-      200,
-    );
+    playerRequest++;
+    setLoading(true);
+    timer = setTimeout(loadPlayers, 200);
+  };
+  tagFilter.onchange = () => {
+    clearTimeout(timer);
+    loadPlayers();
   };
   function kind() {
     return $("input[name=comp-format]:checked", d)?.value || "league";
@@ -425,6 +453,8 @@ APP.run(async () => {
     selected = new Map();
     order = [];
     seeds = new Map();
+    clearTimeout(timer);
+    search.value = tagFilter.value = "";
     $("#comp-name").value = "";
     $("#comp-name-error").textContent = "";
     $("#comp-step1-error").textContent = "";

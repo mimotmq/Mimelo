@@ -1085,6 +1085,7 @@
     field,
     select,
     playerLink,
+    playerGroupLabels: { UVA: "Cavaliers", DC: "Hornets", Other: "Other" },
     catalogVisual,
     clubMark,
     pager,

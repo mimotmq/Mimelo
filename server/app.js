@@ -592,6 +592,16 @@ export async function createApp(options = {}) {
       )
       .all(id);
   }
+  const playerMarkers = ["UVA", "DC"];
+  function playerGroupFilter(groups, profile, message) {
+    if (groups === undefined) return "";
+    const selected = String(groups).split(",").filter(Boolean);
+    assert(selected.every((group) => [...playerMarkers, "Other"].includes(group)), message);
+    const has = (marker) => `EXISTS(SELECT 1 FROM json_each(${profile},'$.markers') WHERE value='${marker}')`;
+    const uva = has("UVA"), dc = has("DC");
+    const groupFilters = { UVA: uva, DC: dc, Other: `(NOT ${uva} AND NOT ${dc})` };
+    return "(" + (selected.map((group) => groupFilters[group]).join(" OR ") || "0") + ")";
+  }
   function playerRows(q, viewer) {
     const { limit, offset } = page(q),
       search = `%${String(q.q || "").slice(0, 80)}%`;
@@ -599,9 +609,11 @@ export async function createApp(options = {}) {
     const exclude = q.exclude === undefined ? null : integer(q.exclude, 1);
     const name = viewer?.approved ? "p.name" : "public_player_name(p.name)";
     const players = "FROM players p LEFT JOIN accounts a ON a.player_id=p.id AND a.active=1";
+    const group = playerGroupFilter(q.groups, "p.profile", "Invalid player group.");
     const where =
       `WHERE json_extract(p.profile,'$.merged_into') IS NULL AND (${name} LIKE ? OR a.handle LIKE ?)` +
-      (exclude ? " AND p.id<>?" : "");
+      (exclude ? " AND p.id<>?" : "") +
+      (group ? " AND " + group : "");
     const activity = gameFilter
       ? " AND EXISTS(SELECT 1 FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=p.id AND m.game=? AND m.status<>'voided')"
       : "";
@@ -756,7 +768,6 @@ export async function createApp(options = {}) {
         .all(id),
     };
   });
-  const playerMarkers = ["UVA", "DC"];
   function validatedMarkers(markers) {
     assert(
       Array.isArray(markers) && markers.length <= playerMarkers.length &&
@@ -2176,14 +2187,8 @@ export async function createApp(options = {}) {
     const f = req.query.format || "singles",
       { limit, offset } = page(req.query);
     const where = [];
-    if (req.query.groups !== undefined) {
-      const selected = (req.query.groups || "").split(",").filter(Boolean);
-      assert(selected.every((group) => ["UVA", "DC", "Other"].includes(group)), "Invalid rankings group.");
-      const has = (marker) => `EXISTS(SELECT 1 FROM json_each(population.profile,'$.markers') WHERE value='${marker}')`;
-      const uva = has("UVA"), dc = has("DC");
-      const groups = { UVA: uva, DC: dc, Other: `(NOT ${uva} AND NOT ${dc})` };
-      where.push("(" + (selected.map((group) => groups[group]).join(" OR ") || "0") + ")");
-    }
+    const group = playerGroupFilter(req.query.groups, "population.profile", "Invalid rankings group.");
+    if (group) where.push(group);
     if (req.query.provisional === "0")
       where.push(`(SELECT COUNT(*) FROM ledger l JOIN matches m ON m.id=l.match_id
         WHERE l.player_id=population.player_id AND m.game=population.game AND m.format=population.format)>=${ESTABLISHED_MATCHES}`);
@@ -2451,6 +2456,30 @@ export async function createApp(options = {}) {
     });
     return { ok: true };
   });
+  function updateAccountHandle(id, value) {
+    const handle = handleValue(value);
+    assert(
+      !db.prepare("SELECT 1 FROM accounts WHERE handle=? AND id<>?").get(handle, id),
+      "Username is already in use.",
+      409,
+    );
+    const { changes } = db.prepare("UPDATE accounts SET handle=? WHERE id=? AND active=1").run(handle, id);
+    assert(changes, "Account not found.", 404);
+    return handle;
+  }
+  app.patch("/api/admin/accounts/:id/handle", async (req) => {
+    const user = site(req);
+    const id = integer(req.params.id, 1);
+    return tx(() => {
+      const handle = updateAccountHandle(id, req.body.handle);
+      db.prepare(`UPDATE requests SET state=CASE
+          WHEN json_extract(payload,'$.handle') = ? COLLATE NOCASE THEN 'approved'
+          ELSE 'rejected' END
+        WHERE account_id=? AND kind='handle' AND state='pending'`).run(handle, id);
+      audit(db, user, "account.handle", id, { handle });
+      return { handle };
+    });
+  });
   app.patch("/api/admin/accounts/:id/approval", async (req) => {
     const user = site(req),
       id = integer(req.params.id, 1),
@@ -2507,10 +2536,7 @@ export async function createApp(options = {}) {
       const p = json(r.payload);
       if (req.body.approve) {
         if (r.kind === "handle")
-          db.prepare("UPDATE accounts SET handle=? WHERE id=?").run(
-            p.handle,
-            r.account_id,
-          );
+          updateAccountHandle(r.account_id, p.handle);
         else if (r.kind === "participation")
           db.prepare("UPDATE accounts SET approved=1 WHERE id=?").run(
             r.account_id,

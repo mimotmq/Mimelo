@@ -163,6 +163,12 @@ dialog.dialog.competition-settings-dialog {
 .comp-entrants-players {
   grid-row: span 2;
 }
+.comp-entrant-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 8px 12px;
+}
 .competition-settings-dialog .view-head {
   gap: 10px;
   margin-bottom: 8px;
@@ -335,6 +341,9 @@ dialog.dialog.competition-settings-dialog {
   }
   .comp-entrants-players {
     grid-row: auto;
+  }
+  .comp-entrant-filters {
+    grid-template-columns: minmax(0, 1fr);
   }
   .competition-settings-dialog .comp-steps {
     gap: 12px;

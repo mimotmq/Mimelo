@@ -284,9 +284,28 @@ APP.run(async () => {
     const access = canSetAccess
       ? `<section data-account-access><h3>Account access</h3><label class="check"><input type="checkbox" data-account-approval ${p.approved ? "checked" : ""}>Record matches and view profile pictures</label>${canRemove ? '<button type="button" class="btn btn-ghost btn-sm btn-danger-quiet" data-action="remove-account">Remove account</button>' : ""}</section>`
       : "";
+    const accountActions = canSetAccess
+      ? button("Change username", "change-username") + button("Generate password-reset link", "reset")
+      : !p.account_id && !p.account_removed ? button("Generate claim link", "claim") : "";
     const d = UI.dialog(
       "Manage " + p.name,
-      `${access}<p>${esc(accountLabel(p))}</p><div class="form-actions">${!p.account_id && !p.account_removed ? button("Generate claim link", "claim") : canSetAccess ? button("Generate password-reset link", "reset") : ""}</div>${canSetAccess ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
+      `${access}<p data-account-label>${esc(accountLabel(p))}</p><div class="form-actions">${accountActions}</div>${canSetAccess ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
+    );
+    $("[data-action=change-username]", d)?.addEventListener("click", () =>
+      UI.formDialog(
+        "Change username",
+        field("Username", "username", p.handle, "text", 'required maxlength="24" autocapitalize="none" spellcheck="false"'),
+        async (form) => {
+          const { handle } = await APP.api(`admin/accounts/${p.account_id}/handle`, {
+            handle: form.get("username"),
+          }, "PATCH");
+          p.handle = handle;
+          if (p.account_id === APP.me.id) APP.me.handle = handle;
+          $("[data-account-label]", d).textContent = accountLabel(p);
+          UI.toast("Username saved.");
+          await Promise.all([people(), requests(), loadRoles()]).catch((error) => UI.toast(error.message));
+        },
+      ),
     );
     $("[data-action=remove-account]", d)?.addEventListener("click", () => {
       const confirmation = UI.dialog(

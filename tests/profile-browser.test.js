@@ -441,3 +441,36 @@ test("global profiles show real game records, nationalities use flags, and admin
   assert.equal(await guest.getByRole("button", { name: "Log in" }).isVisible(), true);
   assert.deepEqual(errors, []);
 });
+
+test("a site admin can change a player's username in the People dialog", async (t) => {
+  const app = await createApp({ database: ":memory:" });
+  const browser = await chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    await app.close();
+  });
+  const password = "UsernameBrowserPassword!";
+  const hash = await passwordHash(password);
+  const admin = register(app.db, { name: "Admin Player", handle: "usernameadmin" }, hash, null, true);
+  const player = register(app.db, { name: "Jordan Smith", handle: "jordan_old" }, hash);
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const base = "http://127.0.0.1:" + app.server.address().port;
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const login = await page.request.post(base + "/api/login", {
+    headers: { "x-mimelo-request": "1" },
+    data: { identity: admin.handle, password },
+  });
+  assert.equal(login.status(), 200);
+  await page.goto(base + "/admin.html");
+  await page.locator("#adt-people").click();
+  await page.locator(`[data-person="${player.player_id}"]`).click();
+  const manage = page.getByRole("dialog", { name: "Manage Jordan Smith" });
+  await manage.getByRole("button", { name: "Change username" }).click();
+  const rename = page.getByRole("dialog", { name: "Change username", exact: true });
+  assert.equal(await rename.getByLabel("Username").inputValue(), player.handle);
+  await rename.getByLabel("Username").fill("jordan_new");
+  await rename.getByRole("button", { name: "Save", exact: true }).click();
+  await rename.waitFor({ state: "detached" });
+  await manage.getByText("@jordan_new", { exact: true }).waitFor();
+  await page.locator("#admin-people-body").getByText("@jordan_new", { exact: true }).waitFor();
+});

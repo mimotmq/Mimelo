@@ -86,9 +86,9 @@ APP.run(async () => {
     );
   }
   function rankingFilters(root) {
-    root.innerHTML = `<fieldset class="ranking-filters"><legend>Show in Elo rankings</legend>${["UVA", "DC", "Other", "Provisional"].map((label) =>
-      `<label class="check"><input type="checkbox" value="${label}" ${label === "Provisional" ? "" : "checked"}>${label}</label>`,
-    ).join("")}</fieldset>`;
+    root.innerHTML = `<fieldset class="ranking-filters"><legend>Show in Elo rankings</legend>${Object.entries(UI.playerGroupLabels).map(([value, label]) =>
+      `<label class="check"><input type="checkbox" value="${value}" checked>${label}</label>`,
+    ).join("")}<label class="check"><input type="checkbox" value="Provisional">Provisional</label></fieldset>`;
     return () => new URLSearchParams({
       groups: $$('input:checked:not([value="Provisional"])', root).map((input) => input.value).join(","),
       provisional: $('input[value="Provisional"]', root).checked ? "1" : "0",

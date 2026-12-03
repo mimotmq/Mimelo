@@ -109,6 +109,12 @@ test("ranking markers are admin-managed and compose with provisional visibility"
   const ranks = async (groups, provisional = 1) => (await call(null, "GET",
     `/api/games/tennis/rankings?groups=${groups}&provisional=${provisional}`)).rows;
   assert.deepEqual((await ranks("UVA,DC")).map((row) => row.player_id), [a]);
+  const tagged = await call(null, "GET", "/api/players?groups=UVA,DC&limit=1");
+  assert.equal(tagged.total, 1);
+  assert.deepEqual(tagged.rows.map((row) => row.id), [a]);
+  assert.equal((await call(null, "GET", "/api/players?groups=Other&limit=1&offset=1")).total, 3);
+  assert.deepEqual((await call(null, "GET", "/api/players?groups=UVA&q=profiletest2")).rows, []);
+  await call(null, "GET", "/api/players?groups=unknown", undefined, 400);
   assert.deepEqual((await ranks("Other")).map((row) => row.player_id), [b]);
   assert.deepEqual(await ranks("UVA,DC,Other", 0), []);
   assert.deepEqual(await ranks(""), []);
@@ -406,6 +412,32 @@ test("site admins can grant and revoke access to profile pictures and match reco
   assert.equal((await upload(3, users[1].player_id)).statusCode, 200);
 });
 
+test("site admins can change a username without moving the profile or ending the session", async (t) => {
+  const { app, users, call } = await setup(t);
+  const [, player] = users;
+  const path = `/api/admin/accounts/${player.id}/handle`;
+  await call(0, "POST", "/api/admin/roles", { account: users[3].id, game: "tennis", enabled: true });
+  await call(3, "PATCH", path, { handle: "new_username" }, 403);
+  await call(0, "PATCH", path, { handle: "with spaces" }, 400);
+  await call(0, "PATCH", path, { handle: users[2].handle.toUpperCase() }, 409);
+  await call(1, "POST", "/api/me/handle-request", { handle: "earlier_request" });
+  await call(1, "POST", "/api/me/handle-request", { handle: "new_username" });
+  assert.equal((await call(0, "PATCH", path, { handle: "@New_Username" })).handle, "New_Username");
+  const { user } = await call(1, "GET", "/api/me");
+  assert.equal(user.player_id, player.player_id);
+  assert.equal(user.handle, "New_Username");
+  assert.deepEqual(app.db.prepare("SELECT state FROM requests WHERE account_id=? ORDER BY id")
+    .all(player.id).map(({ state }) => state), ["rejected", "approved"]);
+  for (const [identity, expected] of [[player.handle, 401], ["new_username", 200]]) {
+    const login = await app.inject({
+      method: "POST", url: "/api/login",
+      headers: { "x-mimelo-request": "1" },
+      payload: { identity, password: "ProfileTestPassword!" },
+    });
+    assert.equal(login.statusCode, expected);
+  }
+});
+
 test("removing an account revokes access and preserves the player's recorded results", async (t) => {
   const { app, users, call, match } = await setup(t);
   const [, removed] = users;
@@ -421,6 +453,7 @@ test("removing an account revokes access and preserves the player's recorded res
   await call(0, "DELETE", `/api/admin/accounts/${users[0].id}`, undefined, 409);
   await call(0, "DELETE", account);
   await call(0, "DELETE", account, undefined, 404);
+  await call(0, "PATCH", account + "/handle", { handle: "removedplayer" }, 404);
   const login = await app.inject({
     method: "POST", url: "/api/login",
     headers: { "x-mimelo-request": "1" },

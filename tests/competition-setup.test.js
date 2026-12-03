@@ -9,14 +9,17 @@ test("compact tournament setup and editing save ordered tiebreak rules without d
   const app = await createApp({ database: ":memory:" });
   t.after(() => app.close());
   const hash = await passwordHash("SetupBrowserPassword!");
-  for (let i = 0; i < 4; i++)
-    register(
+  for (const [i, markers] of [["UVA"], ["DC"], ["UVA", "DC"], []].entries()) {
+    const user = register(
       app.db,
       { name: "Setup Player " + i, handle: "setupplayer" + i },
       hash,
       null,
       i === 0,
     );
+    app.db.prepare("UPDATE players SET profile=? WHERE id=?")
+      .run(JSON.stringify({ markers }), user.player_id);
+  }
   await app.listen({ host: "127.0.0.1", port: 0 });
   const base = "http://127.0.0.1:" + app.server.address().port;
   const browser = await chromium.launch();
@@ -28,6 +31,9 @@ test("compact tournament setup and editing save ordered tiebreak rules without d
     headers: { "x-mimelo-request": "1" },
     data: { identity: "setupplayer0", password: "SetupBrowserPassword!" },
   });
+  await page.goto(base + "/game.html?game=tt&view=rankings");
+  await page.getByRole("checkbox", { name: "Cavaliers", exact: true }).waitFor();
+  assert.equal(await page.getByRole("checkbox", { name: "Hornets", exact: true }).isChecked(), true);
   mkdirSync("artifacts", { recursive: true });
   for (const width of [1440, 390])
     for (const game of ["eafc27", "tennis", "smash", "tt"]) {
@@ -153,6 +159,26 @@ test("compact tournament setup and editing save ordered tiebreak rules without d
       });
       await dialog.locator("#comp-next").click();
       assert(!/demo|mockup/.test(await dialog.innerText()));
+      if (game === "tt") {
+        const tags = dialog.getByLabel("Player tag");
+        const entrants = dialog.locator("#comp-players");
+        await tags.selectOption({ label: "Cavaliers" });
+        await entrants.getByRole("checkbox", { name: /Setup Player 1/ }).waitFor({ state: "detached" });
+        await entrants.getByRole("checkbox", { name: /Setup Player 0.*Cavaliers/ }).check();
+        await tags.selectOption({ label: "Hornets" });
+        await entrants.getByRole("checkbox", { name: /Setup Player 1.*Hornets/ }).check();
+        assert.equal(await entrants.getByRole("checkbox", { name: /Setup Player 0/ }).count(), 0);
+        assert.equal(await dialog.locator("#comp-preview-players").textContent(), "2");
+        await dialog.getByRole("searchbox", { name: "Find competition entrants" }).fill("setupplayer2");
+        await dialog.locator('#comp-players[aria-busy="false"]').waitFor();
+        assert.equal(await entrants.getByRole("checkbox").count(), 1);
+        assert.equal(await entrants.getByRole("checkbox", { name: /Setup Player 2/ }).count(), 1);
+        await dialog.getByRole("searchbox", { name: "Find competition entrants" }).clear();
+        await tags.selectOption({ label: "All players" });
+        const selected = entrants.getByRole("checkbox", { name: /Setup Player 0/ });
+        await selected.waitFor();
+        assert.equal(await selected.isChecked(), true);
+      }
       await dialog.locator("#comp-select-all").click();
       await dialog.locator("#comp-seeding").selectOption("preseeded");
       assert.equal(await dialog.locator("[data-seed]").count(), 4);
