@@ -405,3 +405,40 @@ test("site admins can grant and revoke access to profile pictures and match reco
   });
   assert.equal((await upload(3, users[1].player_id)).statusCode, 200);
 });
+
+test("removing an account revokes access and preserves the player's recorded results", async (t) => {
+  const { app, users, call, match } = await setup(t);
+  const [, removed] = users;
+  const account = `/api/admin/accounts/${removed.id}`;
+  const player = `/api/players/${removed.player_id}`;
+  const result = await call(1, "POST", "/api/games/tennis/matches", match());
+  await call(0, "POST", `/api/matches/${result.id}/accept`, { revision: 1 });
+  await call(0, "POST", `/api/matches/${result.id}/elo`, { revision: 1 });
+  await call(0, "POST", "/api/admin/roles", { account: removed.id, game: "tennis", enabled: true });
+  const reset = await call(0, "POST", "/api/admin/links", { kind: "reset", target: removed.id });
+  const profile = await call(0, "GET", player);
+  await call(1, "DELETE", account, undefined, 403);
+  await call(0, "DELETE", `/api/admin/accounts/${users[0].id}`, undefined, 409);
+  await call(0, "DELETE", account);
+  await call(0, "DELETE", account, undefined, 404);
+  const login = await app.inject({
+    method: "POST", url: "/api/login",
+    headers: { "x-mimelo-request": "1" },
+    payload: { identity: removed.handle, password: "ProfileTestPassword!" },
+  });
+  assert.equal(login.statusCode, 401);
+  assert.equal((await call(1, "GET", "/api/me")).user, null);
+  assert.equal((await call(0, "GET", "/api/admin/roles?game=tennis")).members.length, 0);
+  const resetToken = new URL(reset.url, "http://test").searchParams.get("reset");
+  await call(null, "GET", "/api/link?kind=reset&token=" + resetToken, undefined, 410);
+  const updated = await call(0, "GET", player);
+  assert.equal(updated.handle, null);
+  assert.deepEqual(updated.records, profile.records);
+  assert.deepEqual(updated.ratings, profile.ratings);
+  const people = await call(0, "GET", "/api/admin/people");
+  assert.equal(people.rows.find((row) => row.id === removed.player_id).account_removed, true);
+  assert.deepEqual(app.db.pragma("foreign_key_check"), []);
+  assert.doesNotThrow(() => register(app.db, {
+    name: "Another Player", handle: removed.handle,
+  }, removed.password));
+});

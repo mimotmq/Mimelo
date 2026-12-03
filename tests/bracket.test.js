@@ -313,10 +313,9 @@ test("connected tournament cards mirror on desktop, swipe by round on mobile, an
     await page.locator("dialog .match-score-detail").innerText(),
     /Penalties/,
   );
-  assert.equal(
-    await page.locator("dialog .fc-shootout").innerText(),
-    "2 (5) - 2 (4)",
-  );
+  const goals = page.locator("dialog .match-overview-goals");
+  assert.deepEqual(await goals.locator(":scope > span").allTextContents(), ["2", "2"]);
+  assert.deepEqual(await goals.locator("small").allTextContents(), ["(5)", "(4)"]);
   await page.locator("dialog[open] .dialog-close").click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-layout="linear"] .bt-match').first().waitFor();

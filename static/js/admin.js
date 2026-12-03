@@ -44,13 +44,15 @@ APP.run(async () => {
     }
   });
   const games = await APP.api("games");
+  const playerTags = ["UVA", "DC"];
+  const tagFields = (tags = []) => `<fieldset class="ranking-filters"><legend>Player tags</legend>${playerTags.map((tag) => `<label class="check"><input type="checkbox" name="markers" value="${tag}" ${tags.includes(tag) ? "checked" : ""}>${tag}</label>`).join("")}</fieldset>`;
+  const accountLabel = (player) => player.handle ? "@" + player.handle : player.account_removed ? "Account removed" : "Fill-in";
   const rolePanel = $("#adp-roles");
   let loadRoles = async () => {};
   if (APP.me.site_admin) {
     $("#adt-roles").hidden = false;
     $("#role-choice").innerHTML = select("Role", "admin-role", [
-      ["marker:UVA", "UVA tag"],
-      ["marker:DC", "DC tag"],
+      ...playerTags.map((tag) => ["marker:" + tag, tag + " tag"]),
       ...games.map((game) => [game.slug, game.name + " admin"]),
     ], "marker:UVA");
     const role = $("#field-admin-role"), query = $("#role-search"), status = $("#role-status");
@@ -71,7 +73,7 @@ APP.run(async () => {
 
     function renderTagPlayers(rows, marker) {
       candidates.innerHTML = rows.length ? rows.map((player) => {
-        const account = player.handle ? "@" + player.handle : "Fill-in";
+        const account = accountLabel(player);
         const tagged = player.profile?.markers?.includes(marker);
         return `<label class="flair-item role-tag-player"><span class="check"><input type="checkbox" data-tag-player value="${player.id}"><span><b>${esc(player.name)}</b><small class="muted">${esc(account)}</small></span></span><span class="muted">${tagged ? "Tagged" : "Untagged"}</span></label>`;
       }).join("") : UI.empty("No matching players.");
@@ -196,14 +198,26 @@ APP.run(async () => {
   $("#adp-people .form-actions").innerHTML = button(
     "Create fill-in player",
     "fill-in",
-  );
+  ) + (APP.me.site_admin ? button("Generate signup link", "invite") : "");
+  $("[data-action=invite]")?.addEventListener("click", async (event) => {
+    const control = event.currentTarget;
+    control.disabled = true;
+    try {
+      const { url } = await APP.api("admin/links", { kind: "invite" });
+      showLink(url);
+    } catch (error) {
+      UI.toast(error.message);
+    } finally {
+      control.disabled = false;
+    }
+  });
   $("[data-action=fill-in]").onclick = () =>
     UI.formDialog(
       "Create shared fill-in profile",
-      field("Display name", "name", "", "text", "required") +
+      field("Display name", "name", "", "text", "required") + tagFields() +
         "<p>This player can participate across all games before claiming an account.</p>",
       async (f) => {
-        const p = await APP.api("players", { name: f.get("name") });
+        const p = await APP.api("players", { name: f.get("name"), markers: f.getAll("markers") });
         showLink(p.url);
         await people();
       },
@@ -252,7 +266,7 @@ APP.run(async () => {
     $("#admin-people-body").innerHTML = r.rows
       .map(
         (p) =>
-          `<tr><td>${UI.playerLink(p)}</td><td>${esc(p.handle ? "@" + p.handle : "Fill-in")}</td><td>${p.site_admin ? "Site admin" : p.admin_of.map((g) => esc(games.find((x) => x.slug === g)?.name)).join(", ") || "Player"}</td><td>${UI.date(p.created)}</td><td>${button("Manage", "person", `data-person="${p.id}"`)}</td></tr>`,
+          `<tr><td>${UI.playerLink(p)}</td><td>${esc(accountLabel(p))}</td><td>${playerTags.filter((tag) => p.profile?.markers?.includes(tag)).join(", ") || "—"}</td><td>${p.site_admin ? "Site admin" : p.admin_of.map((g) => esc(games.find((x) => x.slug === g)?.name)).join(", ") || "Player"}</td><td>${UI.date(p.created)}</td><td>${button("Manage", "person", `data-person="${p.id}"`)}</td></tr>`,
       )
       .join("");
     UI.pager($("#adp-people"), r, people);
@@ -266,13 +280,38 @@ APP.run(async () => {
   }
   function manage(p) {
     const canSetAccess = APP.me.site_admin && p.account_id;
+    const canRemove = canSetAccess && p.account_id !== APP.me.id;
     const access = canSetAccess
-      ? `<section data-account-access><h3>Account access</h3><label class="check"><input type="checkbox" data-account-approval ${p.approved ? "checked" : ""}>Record matches and view profile pictures</label></section>`
+      ? `<section data-account-access><h3>Account access</h3><label class="check"><input type="checkbox" data-account-approval ${p.approved ? "checked" : ""}>Record matches and view profile pictures</label>${canRemove ? '<button type="button" class="btn btn-ghost btn-sm btn-danger-quiet" data-action="remove-account">Remove account</button>' : ""}</section>`
       : "";
     const d = UI.dialog(
       "Manage " + p.name,
-      `${access}<p>${esc(p.handle ? "@" + p.handle : "Unclaimed fill-in profile")}</p><div class="form-actions">${!p.account_id ? button("Generate claim link", "claim") : APP.me.site_admin ? button("Generate password-reset link", "reset") : ""}</div>${canSetAccess ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
+      `${access}<p>${esc(accountLabel(p))}</p><div class="form-actions">${!p.account_id && !p.account_removed ? button("Generate claim link", "claim") : canSetAccess ? button("Generate password-reset link", "reset") : ""}</div>${canSetAccess ? "<h3>Game admin roles</h3>" + games.map((g) => `<label class="check"><input type="checkbox" data-role="${g.slug}" ${p.admin_of.includes(g.slug) ? "checked" : ""}>${esc(g.name)}</label>`).join("") : ""}<p class="hint" role="alert"></p>`,
     );
+    $("[data-action=remove-account]", d)?.addEventListener("click", () => {
+      const confirmation = UI.dialog(
+        "Remove account",
+        `<p>Remove <b>@${esc(p.handle)}</b> and end all its sessions? The player profile, results and ratings will stay in the record book.</p>
+        <p class="hint" role="alert"></p>
+        <div class="form-actions"><button type="button" class="btn btn-outline" data-action="cancel" autofocus>Cancel</button><button type="button" class="btn btn-danger" data-action="confirm">Remove account</button></div>`,
+      );
+      $("[data-action=cancel]", confirmation).onclick = () => confirmation.close();
+      const remove = $("[data-action=confirm]", confirmation);
+      remove.onclick = async () => {
+        remove.disabled = true;
+        try {
+          await APP.api(`admin/accounts/${p.account_id}`, undefined, "DELETE");
+        } catch (error) {
+          $("[role=alert]", confirmation).textContent = error.message;
+          remove.disabled = false;
+          return;
+        }
+        confirmation.close();
+        d.close();
+        UI.toast("Account removed.");
+        await Promise.all([people(), requests(), loadRoles()]).catch((error) => UI.toast(error.message));
+      };
+    });
     const approval = $("[data-account-approval]", d);
     if (approval) {
       approval.onchange = async () => {
@@ -307,7 +346,7 @@ APP.run(async () => {
     else $(".dialog-body", d).prepend(photo);
     const markers = document.createElement("form");
     markers.className = "settings-form";
-    markers.innerHTML = `<fieldset class="ranking-filters"><legend>Player markers</legend>${["UVA", "DC"].map((marker) => `<label class="check"><input type="checkbox" name="markers" value="${marker}" ${p.profile?.markers?.includes(marker) ? "checked" : ""}>${marker}</label>`).join("")}</fieldset><div><button class="btn btn-outline btn-sm" type="submit">Save markers</button></div>`;
+    markers.innerHTML = tagFields(p.profile?.markers) + '<div><button class="btn btn-outline btn-sm" type="submit">Save tags</button></div>';
     photo.after(markers);
     if (APP.me.approved) mountMatchPhotoEditor(photo, `admin/players/${p.id}/match-portraits`);
     markers.onsubmit = async (event) => {
@@ -319,7 +358,7 @@ APP.run(async () => {
           markers: new FormData(markers).getAll("markers"),
         }, "PATCH");
         p.profile.markers = result.markers;
-        message.textContent = "Player markers saved.";
+        message.textContent = "Player tags saved.";
         UI.toast(message.textContent);
         await Promise.all([people(), loadRoles()]);
       } catch (error) {

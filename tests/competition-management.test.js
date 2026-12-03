@@ -243,7 +243,7 @@ test("an eliminated entrant can replace a no-contest knockout pair", async (t) =
   assert.equal(final.status, "ready");
 });
 
-test("new signups are spectators until a site admin approves participation", async (t) => {
+test("signup requires a single-use admin link and new accounts need participation approval", async (t) => {
   const app = await createApp({ database: ":memory:" });
   t.after(() => app.close());
   const password = "SpectatorTestPassword!";
@@ -262,20 +262,8 @@ test("new signups are spectators until a site admin approves participation", asy
       ...(payload === undefined ? {} : { payload }),
     });
   }
-  const signup = await request(
-    "POST",
-    "signup",
-    {},
-    { name: "New player", handle: "spectatornew", password },
-  );
-  assert.equal(signup.statusCode, 200, signup.body);
-  assert.equal(signup.json().user.approved, false);
-  const spectator = {
-    "x-csrf-token": signup.json().csrf,
-    cookie: signup.cookies.map((c) => `${c.name}=${c.value}`).join("; "),
-  };
-  const blocked = await request("POST", "games/tt/matches", spectator, {});
-  assert.equal(blocked.statusCode, 403);
+  const registration = { name: "New player", handle: "spectatornew", password };
+  assert.equal((await request("POST", "signup", {}, registration)).statusCode, 403);
   const login = await request(
     "POST",
     "login",
@@ -286,6 +274,30 @@ test("new signups are spectators until a site admin approves participation", asy
     "x-csrf-token": login.json().csrf,
     cookie: login.cookies.map((c) => `${c.name}=${c.value}`).join("; "),
   };
+  async function invite() {
+    const response = await request("POST", "admin/links", admin, { kind: "invite" });
+    assert.equal(response.statusCode, 200, response.body);
+    return new URL(response.json().url, "http://test").searchParams.get("invite");
+  }
+  const inviteToken = await invite();
+  const secondInvite = await invite();
+  assert.notEqual(inviteToken, secondInvite);
+  assert.equal((await request("POST", "signup", {}, {
+    ...registration, invite: inviteToken, handle: "spectatoradmin",
+  })).statusCode, 409);
+  const signup = await request("POST", "signup", {}, { ...registration, invite: inviteToken });
+  assert.equal(signup.statusCode, 200, signup.body);
+  assert.equal(signup.json().user.approved, false);
+  assert.equal((await request("POST", "signup", {}, {
+    ...registration, invite: inviteToken, handle: "spectatoragain",
+  })).statusCode, 410);
+  const spectator = {
+    "x-csrf-token": signup.json().csrf,
+    cookie: signup.cookies.map((c) => `${c.name}=${c.value}`).join("; "),
+  };
+  assert.equal((await request("POST", "admin/links", spectator, { kind: "invite" })).statusCode, 403);
+  const blocked = await request("POST", "games/tt/matches", spectator, {});
+  assert.equal(blocked.statusCode, 403);
   const requests = (await request("GET", "admin/requests", admin)).json();
   assert.equal(requests[0].kind, "participation");
   assert.equal(

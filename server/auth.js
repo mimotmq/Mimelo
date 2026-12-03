@@ -110,8 +110,10 @@ export function register(db, body, hashed, playerId = null, siteAdmin = false) {
   return db.prepare("SELECT * FROM accounts WHERE id=?").get(id);
 }
 export function issueLink(db, kind, target, user) {
-  assert(kind === "claim" || kind === "reset", "Invalid link type.");
-  if (kind === "reset")
+  assert(["claim", "reset", "invite"].includes(kind), "Invalid link type.");
+  if (kind === "invite")
+    assert(user.site_admin, "Only site admins issue signup links.", 403);
+  else if (kind === "reset")
     assert(
       user.site_admin,
       "Only site admins issue password-reset links.",
@@ -124,15 +126,14 @@ export function issueLink(db, kind, target, user) {
       "Only admins issue claim links.",
       403,
     );
-  assert(
-    db
-      .prepare(
-        `SELECT 1 FROM ${kind === "claim" ? "players" : "accounts"} WHERE id=?`,
-      )
-      .get(target),
-    "Target not found.",
-    404,
-  );
+  if (kind !== "invite")
+    assert(
+      db.prepare(kind === "claim"
+        ? "SELECT 1 FROM players WHERE id=?"
+        : "SELECT 1 FROM accounts WHERE id=? AND active=1").get(target),
+      "Target not found.",
+      404,
+    );
   if (kind === "claim")
     assert(
       !json(
@@ -147,17 +148,15 @@ export function issueLink(db, kind, target, user) {
       !db.prepare("SELECT 1 FROM accounts WHERE player_id=?").get(target),
       "This player already has an account.",
     );
-  db.prepare("UPDATE links SET used=1 WHERE kind=? AND target=?").run(
-    kind,
-    target,
-  );
+  if (kind !== "invite")
+    db.prepare("UPDATE links SET used=1 WHERE kind=? AND target=?").run(kind, target);
   const raw = token();
   db.prepare("INSERT INTO links VALUES(?,?,?,?,?,0)").run(
     hash(raw),
     kind,
     target,
     user.id,
-    Date.now() + (kind === "claim" ? 7 * 864e5 : 36e5),
+    Date.now() + (kind === "reset" ? 36e5 : 7 * 864e5),
   );
   audit(db, user, "link.issue", target, { kind });
   return { url: `/login.html?${kind}=${raw}` };

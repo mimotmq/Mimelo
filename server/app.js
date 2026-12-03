@@ -250,7 +250,10 @@ export async function createApp(options = {}) {
   };
   registerCatalogImages(app, { db, uploads, game, gameAdmin });
   registerBadgeImport(app, { db, uploads, game, gameAdmin });
+  const activeAccount = db.prepare("SELECT * FROM accounts WHERE id=? AND active=1");
   function login(reply, u, req, remember = true) {
+    u = activeAccount.get(u.id);
+    assert(u, "Incorrect login or password.", 401);
     const raw = token(),
       csrf = token(),
       duration = remember ? 30 * 864e5 : 12 * 36e5;
@@ -280,16 +283,16 @@ export async function createApp(options = {}) {
     "/api/signup",
     { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (req, reply) => {
-      const b = req.body || {},
-        hashed = await passwordHash(b.password);
+      const b = req.body;
+      const kind = b.claim === undefined ? "invite" : "claim";
+      const raw = b[kind];
+      assert(typeof raw === "string" && raw, "An admin-generated signup link is required.", 403);
+      getLink(db, raw, kind);
+      const hashed = await passwordHash(b.password);
       const u = tx(() => {
-        let id = null;
-        if (b.claim) {
-          const l = getLink(db, b.claim, "claim");
-          id = l.target;
-          db.prepare("UPDATE links SET used=1 WHERE token=?").run(l.token);
-        }
-        const user = register(db, b, hashed, id);
+        const link = getLink(db, raw, kind);
+        const user = register(db, b, hashed, kind === "claim" ? link.target : null);
+        db.prepare("UPDATE links SET used=1 WHERE token=?").run(link.token);
         db.prepare("UPDATE accounts SET approved=0 WHERE id=?").run(user.id);
         db.prepare(
           "INSERT INTO requests(kind,account_id,payload,created) VALUES('participation',?,'{}',?)",
@@ -394,7 +397,8 @@ export async function createApp(options = {}) {
     );
     const pw = await passwordHash(req.body.password);
     tx(() => {
-      db.prepare("UPDATE accounts SET password=? WHERE id=?").run(pw, u.id);
+      const { changes } = db.prepare("UPDATE accounts SET password=? WHERE id=? AND active=1").run(pw, u.id);
+      assert(changes, "Account not found.", 404);
       db.prepare("DELETE FROM sessions WHERE account_id=? AND token<>?").run(
         u.id,
         req.session.token,
@@ -594,6 +598,7 @@ export async function createApp(options = {}) {
     const gameFilter = q.game ? game(q.game).slug : null;
     const exclude = q.exclude === undefined ? null : integer(q.exclude, 1);
     const name = viewer?.approved ? "p.name" : "public_player_name(p.name)";
+    const players = "FROM players p LEFT JOIN accounts a ON a.player_id=p.id AND a.active=1";
     const where =
       `WHERE json_extract(p.profile,'$.merged_into') IS NULL AND (${name} LIKE ? OR a.handle LIKE ?)` +
       (exclude ? " AND p.id<>?" : "");
@@ -603,7 +608,7 @@ export async function createApp(options = {}) {
     const filters = [search, search, ...(exclude ? [exclude] : []), ...(gameFilter ? [gameFilter] : [])];
     const total = db
       .prepare(
-        `SELECT COUNT(*) n FROM players p LEFT JOIN accounts a ON a.player_id=p.id ${where}${activity}`,
+        `SELECT COUNT(*) n ${players} ${where}${activity}`,
       )
       .get(...filters).n;
     return {
@@ -612,7 +617,7 @@ export async function createApp(options = {}) {
       offset,
       rows: db
         .prepare(
-          `SELECT p.*,a.handle,a.id AS account_id FROM players p LEFT JOIN accounts a ON a.player_id=p.id ${where}${activity} ORDER BY p.name,p.id LIMIT ? OFFSET ?`,
+          `SELECT p.*,a.handle,a.id AS account_id ${players} ${where}${activity} ORDER BY p.name,p.id LIMIT ? OFFSET ?`,
         )
         .all(...filters, limit, offset)
         .map((p) => ({
@@ -730,7 +735,7 @@ export async function createApp(options = {}) {
     const id = integer(req.params.id, 1),
       p = db
         .prepare(
-          "SELECT p.*,a.handle FROM players p LEFT JOIN accounts a ON a.player_id=p.id WHERE p.id=?",
+          "SELECT p.*,a.handle FROM players p LEFT JOIN accounts a ON a.player_id=p.id AND a.active=1 WHERE p.id=?",
         )
         .get(id);
     assert(p, "Player not found.", 404);
@@ -751,6 +756,15 @@ export async function createApp(options = {}) {
         .all(id),
     };
   });
+  const playerMarkers = ["UVA", "DC"];
+  function validatedMarkers(markers) {
+    assert(
+      Array.isArray(markers) && markers.length <= playerMarkers.length &&
+        markers.every((marker) => playerMarkers.includes(marker)),
+      "Choose UVA or DC tags.",
+    );
+    return [...new Set(markers)];
+  }
   app.post("/api/players", async (req) => {
     const u = signed(req);
     assert(
@@ -759,12 +773,16 @@ export async function createApp(options = {}) {
       "Only admins can create fill-ins.",
       403,
     );
-    const id = Number(
-      db
-        .prepare("INSERT INTO players(name,created) VALUES(?,?)")
-        .run(textValue(req.body.name, 80), Date.now()).lastInsertRowid,
-    );
-    return { id, ...issueLink(db, "claim", id, u) };
+    const { name, markers = [] } = req.body;
+    const tags = validatedMarkers(markers);
+    return tx(() => {
+      const id = Number(
+        db.prepare("INSERT INTO players(name,created) VALUES(?,?)")
+          .run(textValue(name, 80), Date.now()).lastInsertRowid,
+      );
+      if (tags.length) savePlayerMarkers(id, tags, u);
+      return { id, ...issueLink(db, "claim", id, u) };
+    });
   });
   app.get("/api/teams/:game/:id", async (req) => {
     const t = db
@@ -2171,7 +2189,7 @@ export async function createApp(options = {}) {
         WHERE l.player_id=population.player_id AND m.game=population.game AND m.format=population.format)>=${ESTABLISHED_MATCHES}`);
     const population = `WITH population AS (
       SELECT r.*,p.name,p.photo,p.profile,a.handle
-      FROM ratings r JOIN players p ON p.id=r.player_id LEFT JOIN accounts a ON a.player_id=p.id
+      FROM ratings r JOIN players p ON p.id=r.player_id LEFT JOIN accounts a ON a.player_id=p.id AND a.active=1
       WHERE r.game=? AND r.format=?
     )`;
     const filters = where.length ? " WHERE " + where.join(" AND ") : "";
@@ -2252,12 +2270,13 @@ export async function createApp(options = {}) {
     );
     const result = playerRows(req.query, u);
     const account = db.prepare(
-      "SELECT site_admin,approved FROM accounts WHERE id=?",
+      "SELECT site_admin,approved,active FROM accounts WHERE player_id=?",
     );
     result.rows = result.rows.map((p) => {
-      const roles = account.get(p.account_id);
+      const roles = account.get(p.id);
       return {
         ...p,
+        account_removed: roles?.active === 0,
         site_admin: !!roles?.site_admin,
         approved: !!roles?.approved,
         has_photo: !!p.photo,
@@ -2288,7 +2307,6 @@ export async function createApp(options = {}) {
     );
     return { id, user };
   }
-  const playerMarkers = ["UVA", "DC"];
   const updateMarkers = db.prepare("UPDATE players SET profile=json_set(profile,'$.markers',json(?)) WHERE id=?");
   function savePlayerMarkers(id, markers, user) {
     updateMarkers.run(JSON.stringify(markers), id);
@@ -2296,14 +2314,8 @@ export async function createApp(options = {}) {
   }
   app.patch("/api/admin/players/:id/markers", async (req) => {
     const { id, user } = administeredPlayer(req);
-    const { markers } = req.body || {};
-    assert(
-      Array.isArray(markers) && markers.length <= playerMarkers.length &&
-        markers.every((marker) => playerMarkers.includes(marker)),
-      "Choose UVA or DC markers.",
-    );
+    const updated = validatedMarkers(req.body.markers);
     return tx(() => {
-      const updated = [...new Set(markers)];
       savePlayerMarkers(id, updated, user);
       return { markers: updated };
     });
@@ -2387,9 +2399,11 @@ export async function createApp(options = {}) {
     return { photo: null };
   });
   app.post("/api/admin/links", async (req) =>
-    tx(() =>
-      issueLink(db, req.body.kind, integer(req.body.target, 1), signed(req)),
-    ),
+    tx(() => {
+      const user = signed(req);
+      const { kind, target } = req.body;
+      return issueLink(db, kind, kind === "invite" ? 0 : integer(target, 1), user);
+    }),
   );
   app.get("/api/admin/roles", async (req) => {
     const viewer = site(req);
@@ -2400,11 +2414,11 @@ export async function createApp(options = {}) {
     const accounts = `FROM accounts a JOIN players p ON p.id=a.player_id
       LEFT JOIN game_admins r ON r.account_id=a.id AND r.game=?`;
     const columns = "SELECT p.id,p.name,a.id account_id,a.handle";
-    const candidates = `${accounts} WHERE r.account_id IS NULL AND a.site_admin=0
+    const candidates = `${accounts} WHERE r.account_id IS NULL AND a.site_admin=0 AND a.active=1
       AND (${name} LIKE ? OR a.handle LIKE ?)`;
     const visible = (row) => playerFor(viewer, row);
     return {
-      members: db.prepare(`${columns} ${accounts} WHERE r.account_id IS NOT NULL ORDER BY ${name},p.id`).all(slug).map(visible),
+      members: db.prepare(`${columns} ${accounts} WHERE r.account_id IS NOT NULL AND a.active=1 ORDER BY ${name},p.id`).all(slug).map(visible),
       rows: db.prepare(`${columns} ${candidates} ORDER BY ${name},p.id LIMIT ? OFFSET ?`).all(slug, search, search, limit, offset).map(visible),
       total: db.prepare(`SELECT COUNT(*) n ${candidates}`).get(slug, search, search).n,
       limit,
@@ -2417,7 +2431,7 @@ export async function createApp(options = {}) {
     game(b.game);
     assert(
       db
-        .prepare("SELECT 1 FROM accounts WHERE id=?")
+        .prepare("SELECT 1 FROM accounts WHERE id=? AND active=1")
         .get(integer(b.account, 1)),
       "Account not found.",
     );
@@ -2444,7 +2458,7 @@ export async function createApp(options = {}) {
     assert(typeof approved === "boolean", "Choose whether to approve access.");
     return tx(() => {
       const { changes } = db
-        .prepare("UPDATE accounts SET approved=? WHERE id=?")
+        .prepare("UPDATE accounts SET approved=? WHERE id=? AND active=1")
         .run(Number(approved), id);
       assert(changes, "Account not found.", 404);
       db.prepare(
@@ -2452,6 +2466,26 @@ export async function createApp(options = {}) {
       ).run(approved ? "approved" : "rejected", id);
       audit(db, user, "account.approval", id, { approved });
       return { approved };
+    });
+  });
+  app.delete("/api/admin/accounts/:id", async (req) => {
+    const user = site(req);
+    const id = integer(req.params.id, 1);
+    assert(id !== user.id, "You cannot remove your own account.", 409);
+    return tx(() => {
+      const account = activeAccount.get(id);
+      assert(account, "Account not found.", 404);
+      // Keep the account ID for match, competition and audit references.
+      db.prepare(`UPDATE accounts SET active=0, approved=0, site_admin=0,
+        handle=?, email=NULL, password='', preferences='{}' WHERE id=?`)
+        .run(`!removed:${id}`, id);
+      db.prepare("DELETE FROM sessions WHERE account_id=?").run(id);
+      db.prepare("DELETE FROM game_admins WHERE account_id=?").run(id);
+      db.prepare("DELETE FROM links WHERE issuer=? OR (kind='reset' AND target=?)").run(id, id);
+      db.prepare("DELETE FROM requests WHERE account_id=?").run(id);
+      db.prepare("DELETE FROM notifications WHERE account_id=?").run(id);
+      audit(db, user, "account.remove", id, { player: account.player_id });
+      return { ok: true };
     });
   });
   app.get("/api/admin/requests", async (req) => {

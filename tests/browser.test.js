@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/app.js";
-import { passwordHash, register } from "../server/auth.js";
+import { issueLink, passwordHash, register } from "../server/auth.js";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -288,7 +288,7 @@ test("template screens and live workflows at desktop and mobile widths", async (
   assert.deepEqual(failed, []);
 });
 
-test("public browsing, optional-email signup and all sport recording forms", async (t) => {
+test("public browsing, optional-email invited signup and all sport recording forms", async (t) => {
   const app = await createApp({ database: ":memory:" });
   t.after(() => app.close());
   await app.listen({ port: 0, host: "127.0.0.1" });
@@ -327,17 +327,19 @@ test("public browsing, optional-email signup and all sport recording forms", asy
   ])
     await visit(path);
   await visit("/login.html");
-  await page.locator("#lt-register").click();
-  await page.locator("#reg-name").fill("Public Signup");
-  await page.locator("#reg-handle").fill("publicsignup");
-  await page.locator("#reg-password").fill("PublicPassword!");
+  assert.equal(await page.locator("#lt-register").count(), 0);
+  const invitation = issueLink(app.db, "invite", 0, users[0]);
+  await visit(invitation.url);
+  await page.locator("#reg-name").fill("Invited Player");
+  await page.locator("#reg-handle").fill("invitedplayer");
+  await page.locator("#reg-password").fill("InvitedPassword!");
   await page.locator("#register-form button[type=submit]").click();
   await page.waitForURL(base + "/");
   await ready();
   assert.equal(
     app.db
       .prepare("SELECT email FROM accounts WHERE handle=?")
-      .get("publicsignup").email,
+      .get("invitedplayer").email,
     null,
   );
   await page.evaluate(() => APP.api("logout", {}));
@@ -490,16 +492,16 @@ test("public browsing, optional-email signup and all sport recording forms", asy
     6,
   );
   const scoreline = page.locator("dialog[open] .match-overview-identities");
-  assert.equal(await scoreline.locator(".score").innerText(), "6 - 1");
+  assert.match(await scoreline.locator(".score").innerText(), /^6\s+-\s+1$/);
   assert.equal(
-    (await page.locator("dialog[open]").innerText()).match(/6 - 1/g)?.length,
+    (await page.locator("dialog[open]").innerText()).match(/6\s+-\s+1/g)?.length,
     1,
   );
   assert.deepEqual(await scoreline.locator(".match-overview-person").allTextContents(), [
     "Browser Player 0",
     "Browser Player 1",
   ]);
-  assert.deepEqual(await scoreline.locator(".match-overview-club .match-team-name").allTextContents(), [
+  assert.deepEqual(await scoreline.locator(".match-overview-club").allTextContents(), [
     "Alpha Club",
     "Beta Club",
   ]);

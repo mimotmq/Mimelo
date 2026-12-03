@@ -358,8 +358,8 @@ test("global profiles show real game records, nationalities use flags, and admin
   await page.locator(`[data-person="${fill.id}"]`).click();
   const dialog = page.locator("dialog[open]");
   await dialog.getByLabel("UVA", { exact: true }).check();
-  await dialog.getByRole("button", { name: "Save markers" }).click();
-  await page.locator("#toast").filter({ hasText: "Player markers saved." }).waitFor();
+  await dialog.getByRole("button", { name: "Save tags" }).click();
+  await page.locator("#toast").filter({ hasText: "Player tags saved." }).waitFor();
   assert.deepEqual((await call(`players/${fill.id}`, undefined, "GET")).profile.markers, ["UVA"]);
   const image = await sharp({
     create: { width: 30, height: 30, channels: 4, background: "#4682b4" },
@@ -408,5 +408,36 @@ test("global profiles show real game records, nationalities use flags, and admin
   await approval.check();
   await dialog.getByText("Access granted.", { exact: true }).waitFor();
   assert.equal(app.db.prepare("SELECT approved FROM accounts WHERE id=?").get(users[1].id).approved, 1);
+  await dialog.getByRole("button", { name: "Remove account", exact: true }).click();
+  const removal = page.getByRole("dialog", { name: "Remove account", exact: true });
+  await removal.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await removal.count(), 0);
+  await page.getByRole("dialog", { name: /Manage Jordan/ })
+    .getByRole("button", { name: "Remove account", exact: true }).click();
+  await removal.getByRole("button", { name: "Remove account", exact: true }).click();
+  await page.locator("#toast").filter({ hasText: "Account removed." }).waitFor();
+  await page.locator("#admin-people-body").getByText("Account removed", { exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Create fill-in player" }).click();
+  const fillDialog = page.getByRole("dialog", { name: "Create shared fill-in profile" });
+  await fillDialog.getByLabel("Display name").fill("Tagged Fill-In");
+  await fillDialog.getByLabel("DC", { exact: true }).check();
+  await fillDialog.getByRole("button", { name: "Save", exact: true }).click();
+  const privateLink = page.getByRole("dialog", { name: "Private account link" });
+  await privateLink.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("row").filter({ hasText: "Tagged Fill-In" }).getByText("DC", { exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Generate signup link" }).click();
+  const inviteUrl = await privateLink.getByLabel("Copy this link").inputValue();
+  const guest = await browser.newPage();
+  await guest.goto(base + "/login.html");
+  await guest.getByText("New accounts require a signup link from an admin.").waitFor();
+  assert.equal(await guest.getByRole("tab", { name: "Create account" }).count(), 0);
+  await guest.goto(inviteUrl);
+  await guest.getByRole("heading", { name: "Join the group" }).waitFor();
+  assert.equal(await guest.getByRole("button", { name: "Create account" }).isVisible(), true);
+  await guest.goto(base + "/login.html?invite=invalid");
+  await guest.getByText("This link has expired or has already been used.").waitFor();
+  assert.equal(await guest.getByRole("button", { name: "Log in" }).isVisible(), true);
   assert.deepEqual(errors, []);
 });

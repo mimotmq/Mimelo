@@ -45,6 +45,7 @@ APP.run(async () => {
     text("#auth-sub", "Create your account and player profile.");
   });
   const claim = APP.params.get("claim"),
+    invite = APP.params.get("invite"),
     reset = APP.params.get("reset");
   if (reset) {
     await APP.api("link?kind=reset&token=" + encodeURIComponent(reset));
@@ -79,10 +80,6 @@ APP.run(async () => {
       "link?kind=claim&token=" + encodeURIComponent(claim),
     );
     $("#reg-name").value = info.name;
-    text(
-      "#auth-sub",
-      "Claim " + info.name + " and keep their record across all games.",
-    );
     if (APP.me) {
       $(".auth-tabs").remove();
       $("#lp-register").remove();
@@ -100,10 +97,34 @@ APP.run(async () => {
       };
       return;
     }
+    $(".auth-tabs").hidden = false;
     $("#lt-register").click();
+    text("#auth-sub", "Claim " + info.name + " and keep their record across all games.");
   } else if (APP.me) {
     location.href = destination;
     return;
+  } else {
+    let inviteError;
+    if (invite) {
+      try {
+        await APP.api("link?kind=invite&token=" + encodeURIComponent(invite));
+      } catch (error) {
+        inviteError = error.message;
+      }
+    }
+    if (invite && !inviteError) {
+      $(".auth-tabs").hidden = false;
+      $("#lt-register").click();
+    } else {
+      $(".auth-tabs").remove();
+      $("#lp-register").remove();
+      $("#lp-login").removeAttribute("role");
+      $("#lp-login").removeAttribute("aria-labelledby");
+      const note = document.createElement("p");
+      note.className = "auth-note muted";
+      note.textContent = inviteError || "New accounts require a signup link from an admin.";
+      $("#lp-login").after(note);
+    }
   }
   $("#login-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -126,7 +147,9 @@ APP.run(async () => {
       b.disabled = false;
     }
   };
-  $("#register-form").onsubmit = async (e) => {
+  const signup = $("#register-form");
+  if (!signup) return;
+  signup.onsubmit = async (e) => {
     e.preventDefault();
     const b = $("button[type=submit]", e.target);
     b.disabled = true;
@@ -137,6 +160,7 @@ APP.run(async () => {
         email: $("#reg-email").value,
         password: $("#reg-password").value,
         ...(claim ? { claim } : {}),
+        ...(invite ? { invite } : {}),
       });
       location.href = destination;
     } catch (x) {

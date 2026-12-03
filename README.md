@@ -21,7 +21,7 @@ npm ci
 npm start
 ```
 
-Open **http://localhost:8080**. Public viewing needs no account. The first launch creates only the six game definitions: no sample people, teams, competitions, results, or default administrator. Existing books gain the pickleball definition on restart. Anyone may register a player account; email is optional.
+Open **http://localhost:8080**. Public viewing needs no account. The first launch creates only the six game definitions: no sample people, teams, competitions, results, or default administrator. Existing books gain the pickleball definition on restart. New accounts require a single-use signup link or fill-in claim link from an administrator. Email is optional.
 
 Create the initial site administrator explicitly. The following Bash commands keep the password out of shell history:
 
@@ -32,7 +32,7 @@ npm run admin -- --handle yourhandle --name 'Your display name'
 unset MIMELO_ADMIN_PASSWORD
 ```
 
-Choose a new, unused handle. Run this from the project directory against the same `MIMELO_DATABASE` as the server. Site administrators can assign game-admin roles in the Admin page. There is no automatic promotion of the first public signup.
+Choose a new, unused handle. Run this from the project directory against the same `MIMELO_DATABASE` as the server. Site administrators can assign game-admin roles in the Admin page. Generate signup links under Admin → People. New accounts need site-admin approval before they can record matches or view profile pictures.
 
 ## Configuration and hosting
 

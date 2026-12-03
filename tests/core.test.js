@@ -396,6 +396,7 @@ test("fill-in claims preserve history, merge review and account permissions", as
   );
   const fill = await call(gameAdmin, "POST", "/api/players", {
     name: "Unclaimed Player",
+    markers: ["UVA", "DC"],
   });
   const raw = new URL(fill.url, "http://test").searchParams.get("claim");
   const match = await call(
@@ -419,6 +420,7 @@ test("fill-in claims preserve history, merge review and account permissions", as
   });
   assert.equal(signup.statusCode, 200, signup.body);
   assert.equal(signup.json().user.player_id, fill.id);
+  assert.deepEqual(signup.json().user.profile.markers, ["UVA", "DC"]);
   assert(
     db.prepare("SELECT elo FROM ratings WHERE player_id=?").get(fill.id).elo >
       1000,
