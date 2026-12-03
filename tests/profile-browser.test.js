@@ -224,11 +224,11 @@ test("global profiles show real game records, nationalities use flags, and admin
         await page.locator('#elo-body td[data-label="Peak"]').allTextContents(),
         ["—", "—"],
       );
-      const uva = filters.getByRole("checkbox", { name: "UVA" });
+      const cavaliers = filters.getByRole("checkbox", { name: "Cavaliers", exact: true });
       const markedPlayer = page.locator("#elo-body").getByText("Jordan Smith", { exact: true });
-      await uva.uncheck();
+      await cavaliers.uncheck();
       await markedPlayer.waitFor({ state: "detached" });
-      await uva.check();
+      await cavaliers.check();
       await markedPlayer.waitFor({ state: "attached" });
       await page.getByRole("tab", { name: "League table" }).click();
       assert.equal(await filters.isVisible(), false);
