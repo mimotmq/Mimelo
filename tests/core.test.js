@@ -148,7 +148,7 @@ test("bulk match acceptance covers the full game queue and advances fixtures bef
     "ready",
   ]);
 });
-test("FC overalls required for Elo; shootout win remains Elo draw", async (t) => {
+test("EA FC shootouts count as draws in Elo, records, and league standings", async (t) => {
   const { call, users } = await harness(t);
   const [admin, a, b] = users;
   await call(admin, "POST", "/api/teams/eafc27", {
@@ -180,6 +180,32 @@ test("FC overalls required for Elo; shootout win remains Elo draw", async (t) =>
     revision: 1,
   });
   assert(rated.ledger.find((x) => x.player_id === a.player_id).delta < 0);
+  for (const player of [a, b]) {
+    const { w, d, l } = await call(null, "GET", `/api/players/${player.player_id}/record?game=eafc27`);
+    assert.deepEqual([w, d, l], [0, 1, 0]);
+  }
+  const profile = await call(null, "GET", `/api/players/${a.player_id}`);
+  assert.deepEqual(profile.records.map(({ w, d, l }) => [w, d, l]), [[0, 1, 0]]);
+  const headToHead = await call(null, "GET", `/api/players/${a.player_id}/head-to-head?game=eafc27&opponent=${b.player_id}`);
+  assert.deepEqual([headToHead.wins, headToHead.draws, headToHead.losses], [0, 1, 0]);
+  const rankings = await call(null, "GET", "/api/games/eafc27/rankings");
+  assert.deepEqual(rankings.rows.map(({ w, d, l }) => [w, d, l]), [[0, 1, 0], [0, 1, 0]]);
+
+  const league = await call(admin, "POST", "/api/competitions", {
+    game: "eafc27", name: "Shootout league", kind: "league",
+    entries: [[a.player_id], [b.player_id]], settings: { tieBreaks: ["head_to_head"] },
+  });
+  const draw = await call(admin, "POST", `/api/competitions/${league.id}/draw`, {});
+  const match = await call(admin, "POST", "/api/games/eafc27/matches", {
+    fixture: draw.fixtures[0].id, score: { a: 1, b: 1, pens: [5, 4], teamA: xi.id, teamB: club.id },
+  });
+  await call(admin, "POST", `/api/matches/${match.id}/accept`, { revision: 1 });
+  const { standings } = await call(null, "GET", `/api/competitions/${league.id}`);
+  assert.deepEqual(standings[""].map(({ w, d, l, points, head_to_head }) => [w, d, l, points, head_to_head]),
+    [[0, 1, 0, 1, 1], [0, 1, 0, 1, 1]]);
+  const { context } = await call(null, "GET", `/api/matches/${match.id}`);
+  assert.deepEqual(context.h2h, { meetings: 1, a: 0, draws: 1, b: 0 });
+  assert.deepEqual(context.sides.map(({ form }) => form.map(({ result }) => result)), [["D"], ["D"]]);
 });
 test("doubles one representative each, organizer acceptance, forfeits and dependency lock", async (t) => {
   const { call, users, db } = await harness(t);

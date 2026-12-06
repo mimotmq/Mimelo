@@ -2,6 +2,7 @@ import { conferenceBracketSeeds } from "./conferences.js";
 import { lowerIsBetter } from "../static/js/standings-stats.js";
 import {
   rankTable,
+  standingsWinner,
   orderedCriteria,
   crossGroupTable,
   qualificationPlan,
@@ -45,10 +46,11 @@ function addResult(rows, f, football) {
   if (!a || !b || f.no_contest) return;
   a.played++;
   b.played++;
-  if (f.winner === a.entry) {
+  const winner = standingsWinner(f);
+  if (winner === a.entry) {
     a.w++;
     b.l++;
-  } else if (f.winner === b.entry) {
+  } else if (winner === b.entry) {
     b.w++;
     a.l++;
   } else {

@@ -66,7 +66,7 @@ function form(db, match, ids, viewer) {
         id: m.id,
         submitted: m.submitted,
         played_at: m.played_at,
-        result: m.winner == null ? "D" : m.winner === m.player_side ? "W" : "L",
+        result: m.outcome === 0.5 ? "D" : m.outcome === 1 - m.player_side ? "W" : "L",
         opponent: opponents.map((p) => playerNameFor(viewer, p.name)).join(" + "),
         score:
           m.player_side === 0 ? [m.a_score, m.b_score] : [m.b_score, m.a_score],
@@ -139,7 +139,7 @@ export function matchContext(db, match, participants, viewer) {
   const query = previousMatches(db, match, ids);
   const h2h = db
     .prepare(
-      `SELECT COUNT(*) meetings,COALESCE(SUM(m.winner=(SELECT side FROM match_players WHERE match_id=m.id AND player_id=?)),0) a,COALESCE(SUM(m.winner IS NULL),0) draws,COALESCE(SUM(m.winner IS NOT NULL AND m.winner<>(SELECT side FROM match_players WHERE match_id=m.id AND player_id=?)),0) b ${query.sql}`,
+      `SELECT COUNT(*) meetings,COALESCE(SUM(m.outcome=1-(SELECT side FROM match_players WHERE match_id=m.id AND player_id=?)),0) a,COALESCE(SUM(m.outcome=0.5),0) draws,COALESCE(SUM(m.outcome=(SELECT side FROM match_players WHERE match_id=m.id AND player_id=?)),0) b ${query.sql}`,
     )
     .get(ids[0][0], ids[0][0], ...query.params);
   let competition = null;

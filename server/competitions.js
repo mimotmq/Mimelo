@@ -10,6 +10,7 @@ import { catalogImage } from "./catalog-images.js";
 import { playerFor, playerNameFor, profileNationalities } from "./profile.js";
 import {
   rankTable,
+  standingsWinner,
   qualificationChanges,
   qualificationPlan,
   crossGroupTable,
@@ -200,7 +201,7 @@ export function fixtureList(db, id) {
   const losersFinal = losersFinalRound(db, id);
   return db
     .prepare(
-      "SELECT f.*,m.id AS match_id,m.a_score,m.b_score,m.score,m.forfeit,m.played_at,m.submitted,m.status AS result_status FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided' WHERE f.competition_id=? ORDER BY f.id",
+      "SELECT f.*,m.id AS match_id,m.a_score,m.b_score,m.score,m.outcome,m.forfeit,m.played_at,m.submitted,m.status AS result_status FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided' WHERE f.competition_id=? ORDER BY f.id",
     )
     .all(id)
     .map((f) => {
@@ -883,7 +884,7 @@ export function standings(
 ) {
   const fs = db
     .prepare(
-      "SELECT f.*,m.id AS match_id,m.submitted,m.played_at,m.status AS match_status,m.score,m.a_score,m.b_score,m.forfeit FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided' WHERE f.competition_id=? AND f.pool=? AND f.stage IN('league','group','tiebreak')",
+      "SELECT f.*,m.id AS match_id,m.submitted,m.played_at,m.status AS match_status,m.score,m.a_score,m.b_score,m.outcome,m.forfeit FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided' WHERE f.competition_id=? AND f.pool=? AND f.stage IN('league','group','tiebreak')",
     )
     .all(c.id, pool)
     .filter((f) =>
@@ -972,10 +973,11 @@ export function standings(
       b.nc = (b.nc || 0) + 1;
       continue;
     }
-    if (f.winner === f.a) {
+    const winner = standingsWinner(f);
+    if (winner === f.a) {
       a.w++;
       b.l++;
-    } else if (f.winner === f.b) {
+    } else if (winner === f.b) {
       b.w++;
       a.l++;
     } else {

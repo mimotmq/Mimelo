@@ -24,6 +24,11 @@ export const orderedCriteria = (criteria) =>
 function compareStat(a, b, key) {
   return lowerIsBetter(key) ? a[key] - b[key] : b[key] - a[key];
 }
+export function standingsWinner(fixture) {
+  return fixture.outcome === 0.5 && ["league", "group"].includes(fixture.stage)
+    ? null
+    : fixture.winner;
+}
 export function rankTable(rows, fixtures, criteria, football, random = null, percentageFirst = false) {
   const by = new Map(rows.map((r) => [r.entry, r]));
   for (const row of rows) {
@@ -42,8 +47,9 @@ export function rankTable(rows, fixtures, criteria, football, random = null, per
     const a = by.get(f.a),
       b = by.get(f.b);
     if (!a || !b || beforeH2H.some((key) => a[key] !== b[key])) continue;
-    if (f.winner === a.entry) a.head_to_head += football ? 3 : 1;
-    else if (f.winner === b.entry) b.head_to_head += football ? 3 : 1;
+    const winner = standingsWinner(f);
+    if (winner === a.entry) a.head_to_head += football ? 3 : 1;
+    else if (winner === b.entry) b.head_to_head += football ? 3 : 1;
     else if (football) {
       a.head_to_head++;
       b.head_to_head++;

@@ -603,7 +603,7 @@ export async function createApp(options = {}) {
   function playerRecords(id) {
     return db
       .prepare(
-        "SELECT m.game,m.format,COUNT(*) matches,SUM(m.status='accepted') accepted,SUM(m.status='submitted') pending,COALESCE(SUM(m.status='accepted' AND m.winner=mp.side),0) w,COALESCE(SUM(m.status='accepted' AND m.winner IS NULL),0) d,COALESCE(SUM(m.status='accepted' AND m.winner IS NOT NULL AND m.winner<>mp.side),0) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.status<>'voided' GROUP BY m.game,m.format ORDER BY m.game,m.format",
+        "SELECT m.game,m.format,COUNT(*) matches,SUM(m.status='accepted') accepted,SUM(m.status='submitted') pending,COALESCE(SUM(m.status='accepted' AND m.outcome=1-mp.side),0) w,COALESCE(SUM(m.status='accepted' AND m.outcome=0.5),0) d,COALESCE(SUM(m.status='accepted' AND m.outcome=mp.side),0) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.status<>'voided' GROUP BY m.game,m.format ORDER BY m.game,m.format",
       )
       .all(id);
   }
@@ -690,7 +690,7 @@ export async function createApp(options = {}) {
       : null;
     const record = db
       .prepare(
-        "SELECT COUNT(*) played,COALESCE(SUM(m.winner=mp.side),0) w,COALESCE(SUM(m.winner IS NULL),0) d,COALESCE(SUM(m.winner IS NOT NULL AND m.winner<>mp.side),0) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.game=? AND m.format=? AND m.status='accepted'",
+        "SELECT COUNT(*) played,COALESCE(SUM(m.outcome=1-mp.side),0) w,COALESCE(SUM(m.outcome=0.5),0) d,COALESCE(SUM(m.outcome=mp.side),0) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.game=? AND m.format=? AND m.status='accepted'",
       )
       .get(id, g.slug, format);
     const history = db
@@ -746,9 +746,9 @@ export async function createApp(options = {}) {
         AND m.status='accepted' AND m.forfeit=0`;
     const params = [id, opponent, g.slug, format];
     const stats = db.prepare(`SELECT COUNT(*) total,
-      COALESCE(SUM(m.winner=own.side),0) wins,
-      COALESCE(SUM(m.winner IS NULL),0) draws,
-      COALESCE(SUM(m.winner=opposing.side),0) losses,
+      COALESCE(SUM(m.outcome=1-own.side),0) wins,
+      COALESCE(SUM(m.outcome=0.5),0) draws,
+      COALESCE(SUM(m.outcome=1-opposing.side),0) losses,
       COALESCE(SUM(CASE own.side WHEN 0 THEN m.a_score ELSE m.b_score END),0) score_for,
       COALESCE(SUM(CASE own.side WHEN 0 THEN m.b_score ELSE m.a_score END),0) score_against
       ${meetings}`).get(...params);
@@ -2225,7 +2225,7 @@ export async function createApp(options = {}) {
         profile: json(r.profile),
         ...db
           .prepare(
-            "SELECT SUM(CASE WHEN m.winner=mp.side THEN 1 ELSE 0 END) w,SUM(CASE WHEN m.winner IS NULL THEN 1 ELSE 0 END) d,SUM(CASE WHEN m.winner IS NOT NULL AND m.winner<>mp.side THEN 1 ELSE 0 END) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.game=? AND m.format=? AND m.status='accepted'",
+            "SELECT SUM(CASE WHEN m.outcome=1-mp.side THEN 1 ELSE 0 END) w,SUM(CASE WHEN m.outcome=0.5 THEN 1 ELSE 0 END) d,SUM(CASE WHEN m.outcome=mp.side THEN 1 ELSE 0 END) l FROM match_players mp JOIN matches m ON m.id=mp.match_id WHERE mp.player_id=? AND m.game=? AND m.format=? AND m.status='accepted'",
           )
           .get(r.player_id, g, f),
       }));
