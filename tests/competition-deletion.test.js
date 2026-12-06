@@ -79,7 +79,8 @@ test("admins can delete started tournaments from desktop and mobile with explici
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`${base}/competition.html?game=tennis&id=${comp.id}`);
     await page.waitForFunction(() => document.body.dataset.ready === "true");
-    await page.getByRole("tab", { name: "About" }).click();
+    if (width === 390) await page.getByLabel("Competition view", { exact: true }).selectOption("about");
+    else await page.getByRole("tab", { name: "About" }).click();
     assert.equal(await page.locator("#delete-comp").isVisible(), true);
     await page.locator("#delete-comp").click();
     const dialog = page.locator("dialog[open]");

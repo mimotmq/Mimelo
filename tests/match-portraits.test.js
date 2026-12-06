@@ -153,7 +153,7 @@ test("rectangular portrait uploads and scoreless doubles fixture summaries respe
     (els) => els.map((el) => el.getBoundingClientRect().toJSON()));
   const [photoRect, sideRect, scoreRect] = previewPositions;
   assert(photoRect.bottom <= sideRect.top);
-  assert(scoreRect.left >= sideRect.right);
+  assert(scoreRect.top >= sideRect.bottom);
   await dialog.getByRole("link", { name: "Record result" }).click();
   await page.waitForURL(/view=record/);
   await page.waitForFunction(() => document.body.dataset.ready === "true");
@@ -229,4 +229,31 @@ test("rectangular portrait uploads and scoreless doubles fixture summaries respe
   await page.getByRole("button", { name: "Remove Neutral photo" }).click();
   await page.getByRole("status").filter({ hasText: "Neutral photo removed." }).waitFor();
   assert.equal((await browserContext.request.get(base + portraits.neutral)).status(), 404);
+
+  assert.equal((await upload(adminContext, adminHeaders, `admin/players/${c.player_id}/photo`)).status(), 200);
+  for (let i = 0; i < 10; i++) {
+    const match = await call(adminContext, adminHeaders, "games/pickleball/matches", { format: "doubles", sides, score });
+    await call(adminContext, adminHeaders, `matches/${match.id}/accept`, { revision: 1 });
+  }
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await visit(`/player.html?game=pickleball&player=${a.player_id}`);
+    const recent = page.locator(".player-recent-panel");
+    assert.equal(await recent.locator("[data-match]").count(), 10);
+    const overview = await page.locator("#pp-overview").boundingBox();
+    const panel = await recent.boundingBox();
+    assert(Math.abs(panel.width - overview.width) <= 1);
+    await recent.getByRole("button", { name: "Load older matches" }).click();
+    await recent.locator(`[data-match="${historic.id}"]`).click();
+    const result = page.getByRole("dialog", { name: "Match result", exact: true });
+    await result.locator(".match-doubles-avatar img").first().waitFor();
+    assert.equal(await result.locator(".match-overview-players [data-fit-player-name]").count(), 4);
+    assert(await result.evaluate((element) => element.scrollWidth <= element.clientWidth + 1));
+    const scoreBounds = await result.locator(".match-main-score").boundingBox();
+    const identityBounds = await result.locator(".match-overview-identities").boundingBox();
+    assert(Math.abs(scoreBounds.x + scoreBounds.width / 2 - (identityBounds.x + identityBounds.width / 2)) <= 1);
+    if (process.env.MIMELO_MATCH_PHOTO_ARTIFACTS)
+      await result.screenshot({ path: `artifacts/match-overview-doubles-${width}.png` });
+    await page.keyboard.press("Escape");
+  }
 });

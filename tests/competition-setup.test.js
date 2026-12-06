@@ -302,5 +302,25 @@ test("compact tournament setup and editing save ordered tiebreak rules without d
   const updated = await page.evaluate((id) => APP.api(`competitions/${id}`), bracket.id);
   assert.equal(updated.fixtures.find((f) => f.bestOfKey === "losersFinal").bestOf, 5);
   assert.equal(updated.fixtures.find((f) => f.bestOfKey === "grandFinal").bestOf, 3);
+  const pairs = await page.evaluate((players) => APP.api("competitions", {
+    game: "pickleball", kind: "knockout", format: "doubles",
+    name: "Tagged doubles entries", entries: [[players[0].id, players[3].id]],
+  }), entrants);
+  await page.goto(`${base}/competition.html?game=pickleball&id=${pairs.id}`);
+  await page.getByRole("button", { name: "Add entrants" }).click();
+  const adding = page.getByRole("dialog", { name: "Add competition entry" });
+  const tag = adding.getByLabel("Player tag");
+  await tag.selectOption({ label: "Hornets" });
+  await adding.getByRole("combobox", { name: "Player", exact: true }).fill("setupplayer1");
+  await adding.getByRole("option", { name: /Setup Player 1/ }).click();
+  await tag.selectOption({ label: "Cavaliers" });
+  const partner = adding.getByRole("combobox", { name: "Partner (optional)" });
+  await partner.click();
+  await adding.getByRole("option", { name: /Setup Player 2/ }).waitFor();
+  assert.equal(await adding.getByRole("option", { name: /Setup Player 1/ }).count(), 0);
+  await adding.getByRole("option", { name: /Setup Player 2/ }).click();
+  await adding.getByRole("button", { name: "Save" }).click();
+  await adding.waitFor({ state: "detached" });
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM entrants WHERE competition_id=?").get(pairs.id).n, 2);
   assert.deepEqual(errors, []);
 });

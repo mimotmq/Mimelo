@@ -155,6 +155,14 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     await visit(`/competition.html?game=eafc27&id=${league.id}&view=table`);
+    const viewPicker = page.getByLabel("Competition view", { exact: true });
+    const openSection = (name) => width === 1440
+      ? page.getByRole("tab", { name, exact: true }).click()
+      : viewPicker.selectOption({ label: name });
+    if (width !== 1440) {
+      assert.equal(await viewPicker.inputValue(), "table");
+      assert.equal(await page.getByRole("tablist", { name: "Competition views" }).count(), 0);
+    }
     const info = page.locator("#comp-info");
     await page.getByRole("button", { name: "Tournament information" }).hover();
     await info.waitFor();
@@ -222,7 +230,7 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
     await page.locator("#comp-table-wrap").screenshot({
       path: `artifacts/competition-confirmed-table-${width}.png`,
     });
-    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+    await openSection("Overview");
     assert.equal(await outlook.isVisible(), true);
     assert.equal(
       await page.locator("#cp-overview .overview-groups > div").count(),
@@ -234,22 +242,22 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
     await outlook.screenshot({
       path: `artifacts/competition-outlook-${width}.png`,
     });
-    const standingsTab = page.getByRole("tab", { name: "Standings", exact: true });
-    const tabs = page.getByRole("tablist", { name: "Competition views" });
+    const tabs = page.locator(".competition-section-nav");
     await tabs.evaluate((el) => {
       window.scrollBy({ top: el.getBoundingClientRect().top - 100, behavior: "instant" });
     });
     const before = (await tabs.boundingBox()).y;
-    await standingsTab.click();
+    await openSection("Standings");
     await page.waitForFunction((before) => {
-      const top = document.querySelector("#ct-table").parentElement.getBoundingClientRect().top;
+      const top = document.querySelector(".competition-section-nav").getBoundingClientRect().top;
       return Math.abs(top - before) <= 2 || window.scrollY === 0;
     }, before);
-    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+    await openSection("Overview");
     await page.getByRole("button", { name: "All fixtures", exact: true }).click();
     assert.equal(await page.locator("#cp-fixtures").isVisible(), true);
     assert.equal(await outlook.isVisible(), false);
-    await page.getByRole("tab", { name: "Playoffs", exact: true }).click();
+    if (width !== 1440) assert.equal(await viewPicker.inputValue(), "fixtures");
+    await openSection("Playoffs");
     assert.equal(await page.locator("#cp-playoffs").isVisible(), true);
     assert.equal(await page.locator("#cp-fixtures").isVisible(), false);
     await visit(`/competition.html?game=eafc27&id=${extra.id}&view=table`);

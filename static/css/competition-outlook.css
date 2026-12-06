@@ -430,7 +430,24 @@ a.fixture-match {
   gap: 0 clamp(8px, 2vw, 22px);
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+}
+.competition-section-nav .competition-section-select {
+  display: none;
+}
+@media (max-width: 700px) {
+  .competition-section-nav .segmented[role="tablist"] {
+    display: none;
+  }
+  .competition-section-nav .competition-section-select {
+    display: grid;
+    width: 100%;
+    padding-bottom: 12px;
+  }
+  .competition-section-select select {
+    min-height: 44px;
+  }
 }
 .competition-section-nav .segmented [role="tab"] {
   flex: 0 0 auto;

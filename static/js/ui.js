@@ -84,6 +84,17 @@
   };
   const fitPlayerName = (name, shortName) =>
     `<span data-fit-player-name${shortName ? ` data-short-player-name="${esc(shortName)}"` : ""}>${esc(name)}</span>`;
+  const playerGroupLabels = { UVA: "Cavaliers", DC: "Hornets", Other: "Other" };
+  function playerTagFilter(name) {
+    const { UVA, DC } = playerGroupLabels;
+    return select("Player tag", name, [
+      ["", "All players"],
+      ["UVA", UVA],
+      ["DC", DC],
+      ["UVA,DC", `${UVA} or ${DC}`],
+      ["Other", "Untagged"],
+    ], "");
+  }
   const empty = (message = "No records yet.") =>
     `<div class="panel-body muted">${esc(message)}</div>`;
   const date = (t) =>
@@ -308,6 +319,8 @@
       try {
         const params = new URLSearchParams({ limit: 50, q: query });
         if (options.exclude) params.set("exclude", options.exclude);
+        const groups = options.groups?.();
+        if (groups) params.set("groups", groups);
         const result = await APP.api(endpoint + "?" + params);
         if (request !== version || !root.isConnected) return;
         rows = result.rows;
@@ -319,7 +332,7 @@
                   `<div class="player-picker-option" role="option" aria-selected="false" id="${esc(list.id)}-${i}" data-index="${i}"><span>${esc(p.name)}</span>${p.handle ? `<small>@${esc(p.handle)}</small>` : ""}</div>`,
               )
               .join("")
-          : '<div class="picker-message">No matches found. Try another name.</div>';
+          : `<div class="picker-message">No matches found. Try another name${groups ? " or tag" : ""}.</div>`;
         status.textContent = rows.length
           ? `${count(rows.length, "result")}. Use arrow keys to choose.`
           : "No matches found.";
@@ -682,7 +695,7 @@
     const kind = m.rules?.kind || m.context?.kind || APP.games?.find((g) => g.slug === m.game)?.kind || APP.game?.kind;
     const racquet = ["tennis", "tt", "pickleball"].includes(kind);
     const showScorePhotos = !options.namesOnly && (
-      kind === "smash" || (racquet && !(options.mini && m.format === "doubles"))
+      kind === "smash" || (racquet && (!options.mini || m.format !== "doubles" || options.doublesPhotos))
     );
     const side = (n) =>
       m.participants
@@ -704,7 +717,7 @@
     if (s.games) {
       const cols = s.games.length,
         totalLabel = kind === "tennis" ? "Sets" : "Games",
-        playerLabel = options.mini && m.format === "doubles" ? "Pair" : "Player";
+        playerLabel = m.format === "doubles" ? "Pair" : "Player";
       const stageId = `smash-stage-name-${m.id}`;
       const stages = options.overview && kind === "smash" ? m.smash_games : null;
       const firstStage = s.games.findIndex((_, i) => stages?.[i]?.stage?.name);
@@ -792,7 +805,7 @@
           .join(" + "),
       )
       .join(" vs ");
-    return `<a class="match-result-trigger" data-match="${match.id}" href="${esc(APP.url("game", { game: match.game, view: "matches", match: match.id }))}" aria-label="${esc("View match: " + names)}">${score(match, { mini: true, namesOnly })}</a>`;
+    return `<a class="match-result-trigger" data-match="${match.id}" href="${esc(APP.url("game", { game: match.game, view: "matches", match: match.id }))}" aria-label="${esc("View match: " + names)}">${score(match, { mini: true, namesOnly, doublesPhotos: true })}</a>`;
   }
   function status(m) {
     return m.forfeit
@@ -1085,7 +1098,8 @@
     field,
     select,
     playerLink,
-    playerGroupLabels: { UVA: "Cavaliers", DC: "Hornets", Other: "Other" },
+    playerGroupLabels,
+    playerTagFilter,
     catalogVisual,
     clubMark,
     pager,
@@ -1365,12 +1379,32 @@
       const peopleCount = ({ players, profiles, photos }) =>
         `${photos.length ? `<span class="home-photo-stack" aria-hidden="true">${photos.map((p) => avatar(p.name, "avatar-sm", p.photo)).join("")}</span>` : ""}<span class="home-people-counts"><b>${count(players, "player")}</b> <small>(${count(profiles, "profile")})</small></span>`;
       $(".home-players").innerHTML = peopleCount(people.group);
-      $$(".games-grid .game-card").forEach((card) => {
+      $$(".games-grid a.game-card").forEach((card) => {
         card.classList.remove("large", "small");
         const slug = new URL(card.href).searchParams.get("game") || "eafc27";
         $(".game-card-foot", card).innerHTML =
           `<span class="home-tile-players">${peopleCount(people.games[slug])}</span><span class="game-card-cta">Open game ${icon("arrow", 16)}</span>`;
       });
+      const requestGame = $("#request-game");
+      requestGame.onclick = () => {
+        if (!APP.me) {
+          location.href = "/login.html?next=" + encodeURIComponent("/?request-game=1");
+          return;
+        }
+        const request = formDialog("Request a game", field("Game or sport", "name", "", "text", 'required maxlength="100"') +
+          '<div class="field"><label for="request-game-note">Message for the admin (optional)</label><textarea class="input" id="request-game-note" name="note" rows="3" maxlength="500"></textarea></div>',
+        async (fields) => {
+          await APP.api("me/game-request", { name: fields.get("name"), note: fields.get("note") });
+          toast("Game request sent to the site admins.");
+        });
+        $(".btn-primary", request).textContent = "Send request";
+      };
+      if (APP.me && APP.params.has("request-game")) {
+        const url = new URL(location.href);
+        url.searchParams.delete("request-game");
+        history.replaceState(history.state, "", url);
+        requestGame.click();
+      }
       const { renderHomeResults } = await import("./home-results.js");
       renderHomeResults($(".last-approved-band"), recent.rows);
       document.body.dataset.ready = "true";

@@ -290,6 +290,7 @@
 .table-wrap:has(> .profile-match-table) {
   container: profile-matches / inline-size;
 }
+.player-recent-panel { grid-column: 1 / -1; }
 @container profile-matches (max-width: 700px) {
   .profile-match-table {
     min-width: 0;

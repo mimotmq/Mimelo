@@ -46,7 +46,7 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   t.after(() => browser.close());
   const initial = await browser.newPage({ javaScriptEnabled: false });
   await initial.goto(base);
-  assert.equal(await initial.locator("main .games-grid .game-card").count(), 5);
+  assert.equal(await initial.locator("main .games-grid .game-card").count(), 6);
   assert.equal(await initial.locator("main .last-approved-band").count(), 1);
   await initial.close();
   const page = await browser.newPage({
@@ -484,4 +484,50 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   });
   await checkCounts(1);
   assert.deepEqual(errors, []);
+});
+
+test("a view-only account can request a game and a site admin can review it", async (t) => {
+  const app = await createApp({ database: ":memory:" });
+  const browser = await chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    await app.close();
+  });
+  const password = "GameRequestPassword!", hash = await passwordHash(password);
+  const admin = register(app.db, { name: "Site Admin", handle: "requestadmin" }, hash, null, true);
+  const spectator = register(app.db, { name: "Game Spectator", handle: "requestspectator" }, hash);
+  app.db.prepare("UPDATE accounts SET approved=0 WHERE id=?").run(spectator.id);
+  const base = await app.listen({ host: "127.0.0.1", port: 0 });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const headers = { "x-mimelo-request": "1" };
+  const guestRequest = await page.request.post(base + "/api/me/game-request", {
+    headers, data: { name: "Badminton" },
+  });
+  assert.equal(guestRequest.status(), 401);
+  await page.goto(base);
+  await page.getByRole("button", { name: /Request a game/ }).click();
+  await page.waitForURL(/login\.html.*request-game/);
+  await page.getByLabel("Handle or email").fill(spectator.handle);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  const request = page.getByRole("dialog", { name: "Request a game" });
+  await request.getByLabel("Game or sport").fill("Badminton");
+  await request.getByLabel("Message for the admin (optional)").fill("We already have six players.");
+  await request.getByRole("button", { name: "Send request" }).click();
+  await page.getByRole("status").filter({ hasText: "Game request sent" }).waitFor();
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM games").get().n, 5);
+  const adminPage = await browser.newPage();
+  const login = await adminPage.request.post(base + "/api/login", {
+    headers, data: { identity: admin.handle, password },
+  });
+  assert.equal(login.status(), 200);
+  const { rows } = await (await adminPage.request.get(base + "/api/notifications")).json();
+  const notification = rows.find((row) => row.kind === "game-request");
+  assert.match(notification.message, /Badminton/);
+  await adminPage.goto(new URL(notification.href, base).href);
+  const gameRequests = adminPage.locator("#game-requests");
+  await gameRequests.getByText("Badminton", { exact: true }).waitFor();
+  assert.match(await gameRequests.innerText(), /We already have six players/);
+  await gameRequests.getByRole("button", { name: "Mark reviewed" }).click();
+  await gameRequests.getByText("No game requests.", { exact: true }).waitFor();
 });

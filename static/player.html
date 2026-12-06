@@ -84,15 +84,6 @@
         <div class="spark-wrap" id="spark-wrap"></div>
       </div>
 
-      <div class="panel player-recent-panel">
-        <div class="panel-head"><div><h2>Recent matches</h2><p class="sub">Accepted results</p></div><a class="panel-link" href="#matches">All matches</a></div>
-        <div class="table-wrap">
-          <table class="profile-match-table">
-            <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead>
-            <tbody id="recent-body"></tbody>
-          </table>
-        </div>
-      </div>
     </div>
 
     <aside class="section-stack">
@@ -105,6 +96,16 @@
         <div class="panel-body" id="player-teams"></div>
       </div>
     </aside>
+    <div class="panel player-recent-panel">
+      <div class="panel-head"><div><h2>Recent matches</h2><p class="sub">Accepted results</p></div><a class="panel-link" href="#matches">All matches</a></div>
+      <div class="table-wrap">
+        <table class="profile-match-table">
+          <thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead>
+          <tbody id="recent-body"></tbody>
+        </table>
+      </div>
+      <div class="panel-body" id="recent-more" hidden><button type="button" class="btn btn-outline">Load older matches</button></div>
+    </div>
   </div>
 
   <div class="panel" id="pp-matches" role="tabpanel" aria-labelledby="pt-matches" hidden>

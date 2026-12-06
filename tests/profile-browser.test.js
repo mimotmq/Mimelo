@@ -115,7 +115,7 @@ test("global profiles show real game records, nationalities use flags, and admin
           arrows: card.querySelectorAll(".game-card-cta svg").length,
         })),
       );
-    assert.equal(geometry.length, 5);
+    assert.equal(geometry.length, 6);
     for (const card of geometry) {
       assert(Math.abs(card.width - geometry[0].width) <= 1);
       assert(Math.abs(card.height - geometry[0].height) <= 1);
@@ -311,11 +311,13 @@ test("global profiles show real game records, nationalities use flags, and admin
     const more = page.locator("#player-usage-more");
     assert.equal(await page.locator("#player-teams .team-usage:visible").count(), 3);
     await trigger.hover();
-    assert.equal(await more.isVisible(), true);
+    assert.equal(await more.isVisible(), game === "eafc27");
+    await trigger.click();
     await more.hover();
     assert.equal(await more.isVisible(), true);
     assert.equal(await position(), original);
     await page.mouse.move(0, 0);
+    if (game === "smash") await page.keyboard.press("Escape");
     await more.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 390, height: 844 });
     await trigger.press("Enter");

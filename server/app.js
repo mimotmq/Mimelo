@@ -490,6 +490,21 @@ export async function createApp(options = {}) {
     ).run(u.id, JSON.stringify({ handle }), Date.now());
     return { ok: true };
   });
+  app.post("/api/me/game-request", async (req) => {
+    const user = signed(req);
+    const name = textValue(req.body.name, 100);
+    const note = req.body.note ?? "";
+    assert(typeof note === "string" && note.trim().length <= 500, "Keep the message to 500 characters or fewer.");
+    return tx(() => {
+      const pending = db.prepare(`SELECT 1 FROM requests WHERE account_id=? AND kind='game'
+        AND state='pending' AND json_extract(payload,'$.name') = ? COLLATE NOCASE`).get(user.id, name);
+      assert(!pending, "You already have a pending request for this game.", 409);
+      db.prepare("INSERT INTO requests(kind,account_id,payload,created) VALUES('game',?,?,?)")
+        .run(user.id, JSON.stringify({ name, note: note.trim() }), Date.now());
+      notify(db, null, [], "game-request", "New game request: " + name, "admin.html?view=people#game-requests");
+      return { ok: true };
+    });
+  });
   app.get("/api/link", async (req) => {
     const l = getLink(db, req.query.token, req.query.kind);
     const p =
@@ -2541,7 +2556,7 @@ export async function createApp(options = {}) {
           db.prepare("UPDATE accounts SET approved=1 WHERE id=?").run(
             r.account_id,
           );
-        else mergePlayer(db, p.source, p.target, u);
+        else if (r.kind === "merge") mergePlayer(db, p.source, p.target, u);
       }
       db.prepare("UPDATE requests SET state=? WHERE id=?").run(
         req.body.approve ? "approved" : "rejected",

@@ -228,18 +228,11 @@ APP.run(async () => {
   search.placeholder = "Find players by name or handle";
   search.setAttribute("aria-label", "Find competition entrants");
   const players = $("#comp-players");
-  const { UVA, DC } = UI.playerGroupLabels;
   const filters = document.createElement("div");
   filters.className = "comp-entrant-filters";
   filters.append(search);
   players.before(filters);
-  search.insertAdjacentHTML("afterend", select("Player tag", "entrant-tag", [
-    ["", "All players"],
-    ["UVA", UVA],
-    ["DC", DC],
-    ["UVA,DC", `${UVA} or ${DC}`],
-    ["Other", "Untagged"],
-  ]));
+  search.insertAdjacentHTML("afterend", UI.playerTagFilter("entrant-tag"));
   const tagFilter = $("#field-entrant-tag");
   const pageButtons = document.createElement("div");
   pageButtons.id = "entrant-pager";

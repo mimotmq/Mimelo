@@ -101,6 +101,11 @@ APP.run(async () => {
   window.addEventListener("resize", positionInfo);
   window.addEventListener("scroll", positionInfo, true);
   const competitionTabs = predictionTab.closest("[role=tablist]");
+  competitionTabs.insertAdjacentHTML("afterend", select("Competition view", "competition-view", []));
+  const sectionSelect = $("#field-competition-view");
+  sectionSelect.closest(".field").classList.add("competition-section-select");
+  const visibleTabs = () => $$("[role=tab]:not([hidden])", competitionTabs);
+  sectionSelect.onchange = () => $("#ct-" + sectionSelect.value).click();
   const bracketPanel = $("#cp-bracket");
   const bracketAnchor = document.createComment("Bracket panel position");
   $("main").classList.add("competition-page");
@@ -129,6 +134,7 @@ APP.run(async () => {
     $("[aria-selected=true]", competitionTabs).id.slice(3);
   function syncSection() {
     const section = selectedSection();
+    sectionSelect.value = section;
     const overview = section === "overview";
     if (overview && bracketPanel.parentElement !== overviewPanel)
       $("[data-overview-summary]", overviewPanel).after(bracketPanel);
@@ -169,7 +175,7 @@ APP.run(async () => {
     if (!trigger) return;
     const tab = $("#ct-" + trigger.dataset.overviewView);
     tab.click();
-    tab.focus();
+    (tab.getClientRects().length ? tab : sectionSelect).focus();
   });
   const name = (e) =>
     c.entries
@@ -439,6 +445,7 @@ APP.run(async () => {
       c.kind === "league" ? "Playoff bracket" : "Knockout bracket",
     );
     predictionTab.hidden = !c.fixtures.some(isBracketFixture);
+    sectionSelect.replaceChildren(...visibleTabs().map((tab) => new Option(tab.textContent, tab.id.slice(3))));
     const selectedDivision = $("#field-division-table")?.value || "all";
     const tableWrap = $("#comp-table-wrap");
     const legendMarkup = '<div data-standings-legend></div>';
@@ -884,12 +891,10 @@ APP.run(async () => {
       let view = APP.params.get("view");
       if (view === "standings") view = "table";
       if (view === "table" && c.kind === "knockout") view = "bracket";
-      const tab = $$("[role=tab]", competitionTabs).find(
-        (item) => item.id === `ct-${view}` && !item.hidden,
-      );
+      const tab = visibleTabs().find((item) => item.id === `ct-${view}`);
       (tab || $("#ct-overview")).click();
       initialView = false;
-    }
+    } else if ($("#ct-" + selectedSection()).hidden) $("#ct-overview").click();
     delete predictionPanel.dataset.loaded;
     await syncSection();
     // The bracket measures its panel to lay out the first round.
@@ -1619,7 +1624,7 @@ APP.run(async () => {
     const d = UI.formDialog(
       manager ? "Add competition entry" : "Register for competition",
       (manager
-        ? select("Player", "player", [], null)
+        ? UI.playerTagFilter("add-entry-tag") + select("Player", "player", [], null)
         : "<p>" + esc(APP.me.name) + "</p>") +
         (pair
           ? select(
@@ -1636,8 +1641,10 @@ APP.run(async () => {
         await load();
       },
     );
-    if (manager) await UI.picker($("[name=player]", d));
-    if (pair) await UI.picker($("[name=partner]", d));
+    const tag = $("#field-add-entry-tag", d);
+    const pickerOptions = tag ? { groups: () => tag.value } : {};
+    if (manager) await UI.picker($("[name=player]", d), pickerOptions);
+    if (pair) await UI.picker($("[name=partner]", d), pickerOptions);
   }
   window.addEventListener("records-changed", () =>
     load().catch((e) => UI.toast(e.message)),

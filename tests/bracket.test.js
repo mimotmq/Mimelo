@@ -637,9 +637,10 @@ test("double bracket views, round navigation, byes, and scoreless forfeits", asy
     .filter({ hasText: bye.label });
   assert.equal(await byeCard.count(), 0);
   assert.ok((await byeGroup.locator(".fixture-card .bt-seed").count()) > 0);
-  await page.getByRole("tab", { name: "Bracket" }).click();
+  const section = page.getByLabel("Competition view", { exact: true });
+  await section.selectOption("bracket");
   assert.equal(
-    await page.getByRole("tab", { name: "Standings", exact: true }).count(),
+    await section.locator('option[value="table"]').count(),
     0,
   );
   const winners = page.locator('[data-bracket-pool="W"]');

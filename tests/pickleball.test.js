@@ -243,7 +243,7 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   }
   await visit("/");
   assert.equal(await page.locator(".game-badge.live").count(), 0);
-  assert.equal(await page.locator(".game-card").count(), 5);
+  assert.equal(await page.locator(".game-card").count(), 6);
   assert.equal(
     await page.locator('.game-card[data-tone="pickleball"]').count(),
     1,
@@ -272,7 +272,8 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
     });
     assert.deepEqual(box, { fits: true, stacked: true });
     await visit(`/competition.html?game=pickleball&id=${competition.id}`);
-    await page.locator("#ct-bracket").click();
+    if (width === 320) await page.getByLabel("Competition view", { exact: true }).selectOption("bracket");
+    else await page.locator("#ct-bracket").click();
     await page.locator(`#cp-bracket [data-score-button="${fixture.id}"]`).click();
     const popover = page.locator(".fixture-score-popover:popover-open");
     assert.deepEqual(await popover.locator('th[scope="row"]').first().locator("span").allTextContents(), [users[0].name, users[2].name]);
@@ -281,7 +282,7 @@ test("pickleball records, ratings, competitions and mobile score entry work in s
   await page.setViewportSize({ width: 390, height: 844 });
   app.db.prepare("UPDATE competitions SET trophy=? WHERE id=?").run("/assets/brand/m-crest.png", competition.id);
   await visit(`/competition.html?game=pickleball&id=${competition.id}`);
-  await page.getByRole("tab", { name: "About" }).click();
+  await page.getByLabel("Competition view", { exact: true }).selectOption("about");
   await page.getByRole("button", { name: "Placement notes" }).click();
   const noteDialog = page.getByRole("dialog", { name: "Placement notes" });
   const winner = (await page.request.get(base + `/api/competitions/${competition.id}`).then((r) => r.json())).champion;

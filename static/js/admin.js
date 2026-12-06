@@ -872,15 +872,21 @@ APP.run(async () => {
       $("#adp-people").append(panel);
     }
     const rows = await APP.api("admin/requests");
+    const accountRequests = rows.filter((row) => row.kind !== "game");
+    const gameRequests = rows.filter((row) => row.kind === "game");
     panel.innerHTML =
       "<h3>Account requests</h3>" +
-      rows
+      accountRequests
         .map(
           (r) =>
             `<article class="flair-item"><div><b>${esc(r.name)} · ${esc(r.kind)}</b><p>${r.kind === "participation" ? "Requests permission to participate, record matches, and view profile pictures." : r.kind === "handle" ? "Requested handle: " + esc(r.payload.handle) : "Merge fill-in #" + r.payload.source + " into player #" + r.payload.target}</p></div><div>${button("Approve", "approve", `data-request="${r.id}"`)}${button("Reject", "reject", `data-request="${r.id}"`)}</div></article>`,
         )
         .join("") +
-      (rows.length ? "" : UI.empty("No account requests."));
+      (accountRequests.length ? "" : UI.empty("No account requests.")) +
+      '<section id="game-requests"><h3>Game requests</h3>' +
+      (gameRequests.map((r) =>
+        `<article class="flair-item"><div><b>${esc(r.payload.name)}</b><p>Requested by ${esc(r.name)} (@${esc(r.handle)})</p>${r.payload.note ? `<p>${esc(r.payload.note)}</p>` : ""}</div>${button("Mark reviewed", "approve", `data-request="${r.id}"`)}</article>`,
+      ).join("") || UI.empty("No game requests.")) + "</section>";
     $$("[data-request]", panel).forEach(
       (b) =>
         (b.onclick = async () => {
@@ -897,4 +903,8 @@ APP.run(async () => {
     );
   }
   await Promise.all([people(), requests(), loadRoles()]);
+  if (APP.params.get("view") === "people") {
+    $("#adt-people").click();
+    if (location.hash === "#game-requests") $("#game-requests")?.scrollIntoView();
+  }
 });

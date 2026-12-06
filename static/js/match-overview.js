@@ -15,6 +15,7 @@ export function renderMatchOverview(
   const { esc } = UI,
     context = match.context;
   const football = context.kind === "fc";
+  const doubles = match.format === "doubles";
   const game = APP.games.find((game) => game.slug === match.game);
   const members = (side) =>
     match.participants.filter((player) => player.side === side);
@@ -28,6 +29,7 @@ export function renderMatchOverview(
     const pair = match.team_portraits?.[side]?.photo;
     const players = members(side).map((player) => photo(player.match_portrait?.photo) ||
       (match.substituted_sides?.[side] ? photo(player.photo, true) : "") ||
+      (doubles && player.photo ? UI.avatar(player.name, "match-doubles-avatar", player.photo) : "") ||
       '<span class="match-pose-silhouette"></span>');
     return `<div class="match-overview-poses" data-side="${side}" data-format="${match.format}"${pair ? " data-pair" : ""}>${pair ? photo(pair) : players.map((image) => `<span>${image}</span>`).join("")}</div>`;
   };
@@ -35,7 +37,7 @@ export function renderMatchOverview(
     `<div class="match-overview-side" data-side="${side}"><div class="match-overview-players" data-format="${match.format}">${members(side)
       .map(
         (player) =>
-          `<a class="match-overview-person" href="${esc(APP.url("player", { player: player.id, game: match.game }))}"><span>${esc(player.name)}</span>${UI.nationalityFlags(player)}</a>`,
+          `<a class="match-overview-person" href="${esc(APP.url("player", { player: player.id, game: match.game }))}"${doubles ? ` aria-label="${esc(player.name)}"` : ""}>${doubles ? UI.fitPlayerName(player.name) : `<span>${esc(player.name)}</span>`}${UI.nationalityFlags(player)}</a>`,
       )
       .join("")}</div><span class="match-before-elo">Elo <b>${UI.elo(context.sides[side])}</b></span>${match.teams?.[side] ? `<div class="match-overview-club">${esc(match.teams[side].name)}</div>` : ""}</div>`;
   const crest = (side) => `<span class="match-overview-crest" aria-hidden="true">${match.teams?.[side] ? UI.catalogVisual(match.teams[side]) : ""}</span>`;

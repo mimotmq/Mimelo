@@ -94,6 +94,9 @@
 }
 .match-result-trigger .score-pair-separator { display: none; }
 .match-result-trigger .tennis-score-total { font-size: .95rem; }
+.match-result-trigger [data-score-format="doubles"] .score-player-identity {
+  justify-content: center;
+}
 @container (min-width: 380px) {
   .match-result-trigger .fc-scoreline {
     grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
@@ -208,6 +211,9 @@ dialog.dialog.match-overview-dialog {
   --summary-center: clamp(205px, 34%, 22rem);
   container-type: inline-size;
 }
+.match-overview-hero:has(.match-overview-players[data-format="doubles"]) {
+  --summary-center: clamp(2.5rem, 13%, 6.5rem);
+}
 .match-overview-identities,
 .match-overview-photo-row {
   display: grid;
@@ -257,6 +263,20 @@ dialog.dialog.match-overview-dialog {
   object-position: center bottom;
 }
 .match-outcome-profile { max-height: clamp(54px, 12vw, 112px); }
+.match-overview-poses[data-format="doubles"] .match-outcome-portrait {
+  max-height: clamp(76px, 18vw, 156px);
+}
+.match-overview-poses .match-doubles-avatar {
+  width: min(100%, clamp(38px, 10vw, 86px));
+  height: auto;
+  aspect-ratio: 1;
+}
+.match-overview-poses[data-format="doubles"] .match-pose-silhouette {
+  max-width: clamp(38px, 10vw, 86px);
+}
+.match-doubles-avatar > img {
+  object-fit: cover;
+}
 .match-pose-silhouette {
   position: relative;
   display: block;
@@ -308,6 +328,10 @@ dialog.dialog.match-overview-dialog {
   justify-content: center;
   flex-wrap: wrap;
 }
+.match-overview-players[data-format="doubles"] .match-overview-person,
+.match-overview-players[data-format="doubles"] [data-fit-player-name] {
+  width: 100%;
+}
 .match-overview-person .country-flag {
   width: clamp(17px, 4vw, 24px);
   height: auto;
@@ -341,6 +365,64 @@ dialog.dialog.match-overview-dialog {
 .match-overview-score .tennis-score-row {
   min-height: 48px;
   font-size: 1rem;
+}
+.match-overview-score [data-score-format="doubles"] .tennis-score-row {
+  grid-template-columns: minmax(0, 1.8fr) repeat(var(--tennis-set-count), minmax(24px, .4fr)) 36px;
+}
+.match-overview-score [data-score-format="doubles"] .tennis-score-head > span:first-child { text-align: center; }
+.match-overview-score [data-score-format="doubles"] .tennis-score-player > span {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  min-width: 0;
+  white-space: normal;
+}
+.match-overview-score [data-score-format="doubles"] .score-pair-separator { display: none; }
+.match-overview-score [data-score-format="doubles"] .score-player-identity {
+  justify-content: center;
+  min-width: 0;
+}
+.match-overview-score [data-score-format="doubles"] .score-player-identity [data-fit-player-name] {
+  flex: 1 1 auto;
+  width: auto;
+}
+@media (max-width: 600px) {
+  .match-overview-hero:has(.match-overview-players[data-format="doubles"]) {
+    --summary-center: 0px;
+  }
+  .match-overview-hero:has(.match-overview-players[data-format="doubles"]) .match-main-score {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 8px;
+  }
+  .match-overview-score [data-score-format="doubles"] .tennis-score-row {
+    grid-template-columns: repeat(var(--tennis-set-count), minmax(0, 1fr)) minmax(0, 1fr);
+  }
+  .match-overview-score [data-score-format="doubles"] .tennis-score-head > span:first-child { display: none; }
+  .match-overview-score [data-score-format="doubles"] .tennis-score-player {
+    grid-column: 1 / -1;
+    padding-top: 6px;
+  }
+  .match-overview-score [data-score-format="doubles"] .tennis-score-player > span {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .match-overview-score [data-score-format="doubles"] .score-player-identity {
+    display: grid;
+    justify-items: center;
+    justify-content: stretch;
+    font-size: .85rem;
+    text-align: center;
+  }
+  .match-overview-score [data-score-format="doubles"] .score-player-identity :is(.avatar, .match-score-silhouette) {
+    width: 24px;
+    height: 24px;
+  }
+  .match-overview-score [data-score-format="doubles"] .tennis-score-row:not(.tennis-score-head) {
+    padding-bottom: 6px;
+  }
 }
 .smash-stock-count {
   position: relative;

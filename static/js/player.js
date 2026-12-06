@@ -218,11 +218,31 @@ APP.run(async () => {
   function renderMatches(target, matches) {
     target.innerHTML = matches.map((m) => {
       const entry = m.ledger.find((l) => l.player_id === id);
-      return `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m, { namesOnly: true })}</td><td>${esc(m.competition_name || "Friendly")}</td><td>${esc(UI.status(m))}</td><td>${entry ? UI.rating(entry.delta) : "—"}</td></tr>`;
+      return `<tr><td>${UI.date(m.played_at ?? m.submitted)}</td><td>${UI.resultCard(m, { namesOnly: m.format !== "doubles" })}</td><td>${esc(m.competition_name || "Friendly")}</td><td>${esc(UI.status(m))}</td><td>${entry ? UI.rating(entry.delta) : "—"}</td></tr>`;
     }).join("") || '<tr><td colspan="5">No matching results.</td></tr>';
     UI.matchTable(target.closest("table"));
     bindMatchLinks(target);
   }
+  const recentMore = $("#recent-more"), recentButton = $("button", recentMore);
+  const recentPage = (offset = 0) => APP.api(`matches?${matchParams()}&status=accepted&limit=10&offset=${offset}`);
+  let recentHistory;
+  recentButton.onclick = async () => {
+    const history = recentHistory;
+    if (!history || history.format !== format) return;
+    recentButton.disabled = true;
+    try {
+      const result = await recentPage(history.offset);
+      if (history !== recentHistory || history.format !== format) return;
+      for (const match of result.rows) history.matches.set(match.id, match);
+      history.offset += result.rows.length;
+      renderMatches($("#recent-body"), [...history.matches.values()]);
+      recentMore.hidden = history.offset >= result.total || !result.rows.length;
+    } catch (error) {
+      UI.toast(error.message);
+    } finally {
+      recentButton.disabled = false;
+    }
+  };
   let matchRequest = 0;
   async function loadMatches(offset = 0) {
     const current = ++matchRequest;
@@ -282,10 +302,12 @@ APP.run(async () => {
     const renderFormat = format;
     const [book, recent, total] = await Promise.all([
       APP.api(`players/${id}/record?game=${game.slug}&format=${format}`),
-      APP.api(`matches?${matchParams()}&status=accepted&limit=5`),
+      recentPage(),
       loadMatches(),
     ]);
     if (renderFormat !== format || total === undefined) return;
+    recentHistory = { format, offset: recent.rows.length, matches: new Map(recent.rows.map((match) => [match.id, match])) };
+    recentMore.hidden = recent.rows.length >= recent.total;
     renderMatches($("#recent-body"), recent.rows);
     const gamePlacements = placements.filter((row) => row.game === game.slug);
     renderSilverware(gamePlacements);
@@ -384,34 +406,34 @@ APP.run(async () => {
       if (extra.length) {
         const label = fighters ? "characters" : "clubs";
         list.insertAdjacentHTML("beforeend", `<div class="player-usage-disclosure"><button type="button" class="btn btn-outline btn-sm" popovertarget="player-usage-more">${extra.length} more ${extra.length === 1 ? label.slice(0, -1) : label}${UI.icon("chevron", 15)}</button><div id="player-usage-more" popover role="region" aria-label="More ${label}" tabindex="0">${extra.join("")}</div></div>`);
-        const disclosure = $(".player-usage-disclosure", list);
-        const trigger = $("button", disclosure), more = $("[popover]", disclosure);
-        let preview = false, closeTimer;
-        trigger.onpointerenter = (event) => {
-          clearTimeout(closeTimer);
-          if (event.pointerType !== "mouse" || more.matches(":popover-open")) return;
-          preview = true;
-          more.showPopover({ source: trigger });
-        };
-        trigger.onclick = (event) => {
-          if (!preview) return;
-          event.preventDefault();
-          preview = false;
-        };
-        trigger.onpointerleave = more.onpointerleave = () => {
-          clearTimeout(closeTimer);
-          closeTimer = setTimeout(() => {
-            if (preview && !trigger.matches(":hover") && !more.matches(":hover, :focus-within"))
-              more.hidePopover();
-          }, 160);
-        };
-        more.onpointerenter = () => clearTimeout(closeTimer);
-        more.ontoggle = (event) => {
-          if (event.newState === "closed") {
+        if (!fighters) {
+          const disclosure = $(".player-usage-disclosure", list);
+          const trigger = $("button", disclosure), more = $("[popover]", disclosure);
+          let preview = false, closeTimer;
+          trigger.onpointerenter = (event) => {
             clearTimeout(closeTimer);
-            preview = false;
-          }
-        };
+            if (event.pointerType !== "mouse" || more.matches(":popover-open")) return;
+            preview = true;
+            more.showPopover({ source: trigger });
+          };
+          trigger.onclick = (event) => {
+            if (event.pointerType === "mouse") event.preventDefault();
+          };
+          trigger.onpointerleave = more.onpointerleave = () => {
+            clearTimeout(closeTimer);
+            closeTimer = setTimeout(() => {
+              if (preview && !trigger.matches(":hover") && !more.matches(":hover, :focus-within"))
+                more.hidePopover();
+            }, 160);
+          };
+          more.onpointerenter = () => clearTimeout(closeTimer);
+          more.ontoggle = (event) => {
+            if (event.newState === "closed") {
+              clearTimeout(closeTimer);
+              preview = false;
+            }
+          };
+        }
       }
     }
     $("#snapshot-body").innerHTML =

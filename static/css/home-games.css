@@ -33,6 +33,24 @@
 .uniform-game-grid .game-card p {
   line-height: 1.5;
 }
+.game-card.request-game-card {
+  --tone-bg: var(--surface);
+  --tone-ink: var(--ink);
+  --tone-accent: var(--accent);
+  --tone-muted: var(--muted);
+  border: 1px dashed var(--line-strong);
+  text-align: left;
+  cursor: pointer;
+}
+.request-game-card .game-card-body > * { display: block; }
+.request-game-card strong {
+  font: 700 1.6rem/1.2 var(--font-display);
+}
+.request-game-card .game-card-body > span {
+  margin-top: 8px;
+  color: var(--tone-muted);
+  line-height: 1.5;
+}
 .uniform-game-grid .game-card-foot {
   display: grid;
   justify-items: start;
