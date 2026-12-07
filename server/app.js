@@ -17,7 +17,7 @@ import {
 } from "./profile.js";
 import sharp from "sharp";
 import { parse } from "csv-parse/sync";
-import ExcelJS from "exceljs";
+import { readSheet } from "read-excel-file/node";
 import { ESTABLISHED_MATCHES, ratedRating, ratingProgress } from "./ratings.js";
 import { registerCatalogImages, catalogImage } from "./catalog-images.js";
 import { registerBadgeImport } from "./badge-import.js";
@@ -901,43 +901,18 @@ export async function createApp(options = {}) {
     const data = await file.toBuffer();
     let rows;
     if (file.filename.toLowerCase().endsWith(".xlsx")) {
-      const wb = new ExcelJS.Workbook();
+      let sheet;
       try {
-        await wb.xlsx.load(data);
+        // Read stored cell values, including cached formula results.
+        sheet = await readSheet(data, 1, { trim: false });
       } catch {
         fail("Could not read XLSX workbook.");
       }
-      const sheet = wb.worksheets[0];
-      assert(sheet, "Workbook is empty.");
-      const headers = sheet
-        .getRow(1)
-        .values.slice(1)
-        .map((x) =>
-          String(x || "")
-            .toLowerCase()
-            .trim(),
-        );
-      rows = [];
-      sheet.eachRow((row, n) => {
-        if (n > 1)
-          rows.push(
-            Object.fromEntries(
-              headers.map((h, i) => {
-                const cell = row.getCell(i + 1),
-                  value = cell.value;
-                // Use the spreadsheet's cached value; never evaluate formulas.
-                return [
-                  h,
-                  value && typeof value === "object"
-                    ? "formula" in value || "sharedFormula" in value
-                      ? value.result
-                      : cell.text
-                    : value,
-                ];
-              }),
-            ),
-          );
-      });
+      const [heading = [], ...records] = sheet;
+      const headers = heading.map((value) => String(value ?? "").toLowerCase().trim());
+      rows = records
+        .filter((row) => row.some((value) => value != null))
+        .map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index]])));
     } else {
       try {
         rows = parse(data, {

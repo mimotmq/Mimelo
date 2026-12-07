@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ExcelJS from "exceljs";
 import Database from "better-sqlite3";
 import sharp from "sharp";
 import { createApp } from "../server/app.js";
@@ -329,14 +328,7 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
     400,
   );
   assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams").get().n, 2);
-  const wb = new ExcelJS.Workbook(),
-    sheet = wb.addWorksheet("Teams");
-  sheet.addRows([
-    ["code", "name", "overall", "nation", "league", "gender"],
-    ["B", "Beta", 86, "France", "League", "women"],
-    ["C", "Gamma", { formula: "80+9", result: 89 }, "USA", "Other", "men"],
-  ]);
-  await upload("teams.xlsx", await wb.xlsx.writeBuffer());
+  await upload("teams.xlsx", readFileSync(new URL("./fixtures/team-import.xlsx", import.meta.url)));
   await upload("invalid.xlsx", "not a spreadsheet", 400);
   const filtered = await app.inject(
     "/api/teams/eafc27?gender=women&nation=France",
@@ -349,6 +341,9 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
     men.rows.map((team) => team.code),
     ["A", "C"],
   );
+  const gamma = men.rows.find((team) => team.code === "C");
+  assert.equal(gamma.name, "Gamma");
+  assert.equal(gamma.overall, 89, "The cached formula value is imported without evaluation");
   assert.equal((await app.inject("/api/teams/eafc26")).statusCode, 404);
   const csrf = await app.inject({
     method: "PATCH",
