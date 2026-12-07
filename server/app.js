@@ -82,12 +82,15 @@ import {
   forfeit,
   correctKnockoutForfeit,
   getMatch,
+  canManageMatchRecap,
+  updateMatchRecap,
   serializeMatch,
   rebuild,
   upgradeRatings,
   members,
   preview,
 } from "./matches.js";
+import { youtubeVideoId } from "./youtube-recap.js";
 const root = resolve(import.meta.dirname, "..");
 function hideProfilePhotos(value) {
   if (Array.isArray(value)) return value.map(hideProfilePhotos);
@@ -138,7 +141,7 @@ export async function createApp(options = {}) {
       .header("X-Frame-Options", "DENY");
     reply.header(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     const slug = req.query?.game;
     if (typeof slug === "string" && slug && gamePagePaths.has(req.url.split("?")[0]) &&
@@ -1120,7 +1123,28 @@ export async function createApp(options = {}) {
       ...competitionNamesFor(req.user, view),
       canManage,
       canAdmin: admin(db, req.user, c.game),
+      recap_video_id: req.user?.approved
+        ? db.prepare("SELECT video_id FROM competition_recaps WHERE competition_id=?").get(c.id)?.video_id ?? null
+        : null,
+      fixture_recaps: req.user?.approved ? Object.fromEntries(db.prepare(`SELECT m.id,r.video_id
+        FROM matches m JOIN match_recaps r ON r.match_id=m.id
+        WHERE m.competition_id=? AND m.fixture_id IS NOT NULL AND m.status<>'voided'`)
+        .all(c.id).map(({ id, video_id }) => [id, video_id])) : {},
     };
+  });
+  app.patch("/api/competitions/:id/recap", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      const videoId = youtubeVideoId(req.body.url);
+      if (videoId)
+        db.prepare(`INSERT INTO competition_recaps(competition_id,video_id) VALUES(?,?)
+          ON CONFLICT(competition_id) DO UPDATE SET video_id=excluded.video_id`).run(c.id, videoId);
+      else db.prepare("DELETE FROM competition_recaps WHERE competition_id=?").run(c.id);
+      audit(db, user, "competition.recap", c.id, { hasRecap: Boolean(videoId) });
+      return { video_id: videoId };
+    });
   });
   app.get("/api/competitions/:id/predictions", async (req) =>
     bracketPredictions(db, getCompetition(db, req.params.id), req.user),
@@ -2087,9 +2111,19 @@ export async function createApp(options = {}) {
   function matchDetails(match, viewer) {
     const result = serializeMatch(db, match, viewer);
     const context = matchContext(db, match, result.participants, viewer);
-    return { ...result, ...withMatchPortraits(result, context.kind, viewer), context };
+    const recap = viewer?.approved && match.status !== "voided"
+      ? db.prepare("SELECT video_id FROM match_recaps WHERE match_id=?").get(match.id)
+      : null;
+    return {
+      ...result, ...withMatchPortraits(result, context.kind, viewer), context,
+      recap_video_id: recap?.video_id ?? null,
+      permissions: { ...result.permissions, recap: canManageMatchRecap(db, match, viewer) },
+    };
   }
   app.get("/api/matches/:id", async (req) => matchDetails(getMatch(db, req.params.id), req.user));
+  app.patch("/api/matches/:id/recap", async (req) =>
+    tx(() => updateMatchRecap(db, req.params.id, req.body.url, signed(req))),
+  );
   app.get("/api/fixtures/:id/preview", async (req) => {
     const fixture = db.prepare("SELECT * FROM fixtures WHERE id=?").get(integer(req.params.id, 1));
     assert(fixture, "Fixture not found.", 404);

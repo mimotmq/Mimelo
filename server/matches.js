@@ -15,6 +15,7 @@ import { ratingProgress, ESTABLISHED_MATCHES } from "./ratings.js";
 import { catalogImage, smashMedia } from "./catalog-images.js";
 import { playerFor, profileNationalities } from "./profile.js";
 import { isStagedLeague, stagedFixtureWindow } from "./staged-pickleball.js";
+import { youtubeVideoId } from "./youtube-recap.js";
 export function members(db, id) {
   return db
     .prepare(
@@ -53,6 +54,24 @@ function sideOf(db, m, user) {
         )
         .get(m.id, user.player_id)?.side
     : undefined;
+}
+export function canManageMatchRecap(db, match, user) {
+  return Boolean(user?.approved && match.status !== "voided" &&
+    (admin(db, user, match.game) || sideOf(db, match, user) !== undefined ||
+      (match.competition_id && organizer(db, user, getCompetition(db, match.competition_id)))));
+}
+export function updateMatchRecap(db, matchId, url, user) {
+  const match = getMatch(db, matchId);
+  assert(canManageMatchRecap(db, match, user), "Only match participants, the organizer, and admins can edit this recap.", 403);
+  const videoId = youtubeVideoId(url);
+  if (videoId) {
+    db.prepare(`INSERT INTO match_recaps(match_id,video_id) VALUES(?,?)
+      ON CONFLICT(match_id) DO UPDATE SET video_id=excluded.video_id`).run(match.id, videoId);
+  } else {
+    db.prepare("DELETE FROM match_recaps WHERE match_id=?").run(match.id);
+  }
+  audit(db, user, "match.recap", match.id, { hasRecap: Boolean(videoId) });
+  return { video_id: videoId };
 }
 export function serializeMatch(db, m, user) {
   const c = m.competition_id ? getCompetition(db, m.competition_id) : null,

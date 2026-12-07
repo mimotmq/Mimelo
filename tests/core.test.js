@@ -148,6 +148,58 @@ test("bulk match acceptance covers the full game queue and advances fixtures bef
     "ready",
   ]);
 });
+test("match and tournament recaps require viewing access and leave results intact", async (t) => {
+  const { call, users, db } = await harness(t);
+  const [admin, organizer, a, b, outsider, spectator] = users;
+  db.prepare("UPDATE accounts SET approved=0 WHERE id=?").run(spectator.id);
+  const competition = await call(organizer, "POST", "/api/competitions", {
+    game: "tennis", name: "Recap Cup", kind: "knockout",
+    entries: [[a.player_id], [b.player_id]], settings: { bestOf: 1 },
+  });
+  const draw = await call(organizer, "POST", `/api/competitions/${competition.id}/draw`, {});
+  const submitted = await call(admin, "POST", "/api/games/tennis/matches", {
+    fixture: draw.fixtures[0].id, score: tennis(a, b).score,
+  });
+  const match = `/api/matches/${submitted.id}`;
+  assert.equal((await call(null, "GET", match)).recap_video_id, null);
+  const recap = (user, url, status) => call(user, "PATCH", match + "/recap", { url }, status);
+  await recap(outsider, "https://youtu.be/M7lc1UVf-VE", 403);
+  await recap(a, "https://www.youtube.com.example.org/watch?v=M7lc1UVf-VE", 400);
+  await recap(a, "http://youtu.be/M7lc1UVf-VE", 400);
+  assert.deepEqual(await recap(a, "https://youtu.be/M7lc1UVf-VE?si=share"), { video_id: "M7lc1UVf-VE" });
+  assert.equal((await call(null, "GET", match)).recap_video_id, null);
+  assert.equal((await call(spectator, "GET", match)).recap_video_id, null);
+  assert.equal((await call(null, "GET", match)).status, "submitted");
+  assert.equal((await call(outsider, "GET", match)).recap_video_id, "M7lc1UVf-VE");
+  await call(admin, "POST", match + "/accept", { revision: 1 });
+  await call(admin, "POST", match + "/elo", { revision: 1 });
+  const inspect = db.prepare("SELECT * FROM matches WHERE id=?");
+  const result = inspect.get(submitted.id);
+  const ledger = (await call(null, "GET", match)).ledger;
+  await recap(organizer, "https://www.youtube.com/shorts/aqz-KE-bpKQ");
+  assert.equal((await call(b, "GET", match)).recap_video_id, "aqz-KE-bpKQ");
+  const tournament = `/api/competitions/${competition.id}`;
+  assert.deepEqual((await call(b, "GET", tournament)).fixture_recaps, { [submitted.id]: "aqz-KE-bpKQ" });
+  assert.deepEqual((await call(null, "GET", tournament)).fixture_recaps, {});
+  assert.deepEqual((await call(spectator, "GET", tournament)).fixture_recaps, {});
+  await recap(admin, "");
+  const cleared = await call(a, "GET", match);
+  assert.equal(cleared.recap_video_id, null);
+  assert.deepEqual(cleared.ledger, ledger);
+  assert.deepEqual(inspect.get(submitted.id), result);
+  assert.deepEqual((await call(b, "GET", tournament)).fixture_recaps, {});
+  await call(a, "PATCH", tournament + "/recap", { url: "https://youtu.be/M7lc1UVf-VE" }, 403);
+  await call(organizer, "PATCH", tournament + "/recap", { url: "https://www.youtube.com/watch?v=M7lc1UVf-VE" });
+  assert.equal((await call(null, "GET", tournament)).recap_video_id, null);
+  assert.equal((await call(spectator, "GET", tournament)).recap_video_id, null);
+  const featured = await call(a, "GET", tournament);
+  assert.equal(featured.recap_video_id, "M7lc1UVf-VE");
+  assert.equal(featured.state, "completed");
+  assert.equal(featured.fixtures[0].match_id, submitted.id);
+  assert.equal((await call(a, "GET", match)).recap_video_id, null);
+  await call(admin, "PATCH", tournament + "/recap", { url: "" });
+  assert.equal((await call(a, "GET", tournament)).recap_video_id, null);
+});
 test("EA FC shootouts count as draws in Elo, records, and league standings", async (t) => {
   const { call, users } = await harness(t);
   const [admin, a, b] = users;

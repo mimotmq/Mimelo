@@ -377,6 +377,22 @@ a.fixture-match {
   align-items: center;
   margin-block: 16px 24px;
 }
+.competition-recap {
+  --recap-width: 52rem;
+}
+.competition-highlights > .panel {
+  margin-bottom: 20px;
+}
+.competition-highlights details + details {
+  border-top: 1px solid var(--line);
+}
+.competition-highlights summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.competition-highlights .video-recap {
+  margin-block: 8px 16px;
+}
 .competition-title h1 {
   font: 700 clamp(2rem, 4.1vw, 3.65rem)/1.05 var(--font-display);
   letter-spacing: -.035em;

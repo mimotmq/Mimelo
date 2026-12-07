@@ -477,6 +477,37 @@ dialog.dialog.match-overview-dialog {
 .match-overview-section h4 {
   font-size: 0.9rem;
 }
+.video-recap {
+  margin-block: 24px;
+}
+[data-match-recap] .video-recap {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.video-recap-heading,
+.video-recap iframe {
+  width: min(100%, var(--recap-width, 42rem));
+  margin-inline: auto;
+}
+.video-recap-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.video-recap-heading h3 {
+  font-size: 1.05rem;
+}
+.video-recap iframe {
+  display: block;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: #000;
+}
 .match-section-head p,
 .match-overview-section > .hint {
   color: var(--muted);

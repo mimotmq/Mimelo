@@ -120,7 +120,7 @@ APP.run(async () => {
   text("#ct-table", "Standings");
   $("#cp-table").insertAdjacentHTML(
     "beforebegin",
-    '<div id="cp-overview" role="tabpanel" aria-labelledby="ct-overview" hidden><div class="competition-overview-grid" data-overview-summary></div></div>',
+    '<div id="cp-overview" role="tabpanel" aria-labelledby="ct-overview" hidden><div class="competition-recap"></div><div class="competition-highlights"></div><div class="competition-overview-grid" data-overview-summary></div></div>',
   );
   bracketPanel.insertAdjacentHTML(
     "beforebegin",
@@ -136,6 +136,7 @@ APP.run(async () => {
     const section = selectedSection();
     sectionSelect.value = section;
     const overview = section === "overview";
+    if (!overview) $$(".competition-highlights details[open]", overviewPanel).forEach((item) => { item.open = false; });
     if (overview && bracketPanel.parentElement !== overviewPanel)
       $("[data-overview-summary]", overviewPanel).after(bracketPanel);
     else if (!overview && bracketPanel.parentElement === overviewPanel)
@@ -184,6 +185,39 @@ APP.run(async () => {
       .join(" + ") || "To be decided";
   const userEntry = () =>
     c.entries.find((e) => e.players.some((p) => p.id === APP.me?.player_id));
+  function renderHighlights() {
+    const target = $(".competition-highlights", overviewPanel);
+    const recaps = c.fixture_recaps ?? {};
+    const fixtures = c.fixtures.filter((f) => recaps[f.match_id])
+      .sort((a, b) => (b.played_at ?? b.submitted) - (a.played_at ?? a.submitted) || b.id - a.id);
+    const fixtureSide = (fixture, entry) =>
+      fixture.priorLineups?.filter((player) => player.entry_id === entry)
+        .map((player) => player.name).join(" + ") || name(entry);
+    if (!fixtures.length) {
+      target.replaceChildren();
+      return;
+    }
+    target.innerHTML = `<section class="panel" aria-labelledby="tournament-highlights-title">
+      <div class="panel-head"><h2 id="tournament-highlights-title">Tournament highlights</h2></div>
+      <div class="panel-body">${fixtures.map((f) =>
+        `<details name="tournament-highlights" data-highlight-match="${f.match_id}"><summary><strong>(${esc(f.label)}): ${esc(fixtureSide(f, f.a))} vs ${esc(fixtureSide(f, f.b))}</strong></summary><div data-highlight-video></div></details>`,
+      ).join("")}</div>
+    </section>`;
+    $$("details", target).forEach((item) => {
+      item.ontoggle = () => {
+        const destination = $("[data-highlight-video]", item);
+        if (!item.open) destination.replaceChildren();
+        else destination.innerHTML = UI.renderVideoRecap(recaps[item.dataset.highlightMatch], "", "Fixture highlight");
+      };
+    });
+  }
+  window.addEventListener("match-recap-changed", ({ detail: { matchId, videoId } }) => {
+    if (!c?.fixtures.some((f) => f.match_id === matchId)) return;
+    const recaps = c.fixture_recaps ??= {};
+    if (videoId) recaps[matchId] = videoId;
+    else delete recaps[matchId];
+    renderHighlights();
+  });
   function declareForfeit(f) {
     const racketLeague =
       ["league", "group", "tiebreak"].includes(f.stage) &&
@@ -328,6 +362,24 @@ APP.run(async () => {
     const editDetails = $("#edit-comp-details");
     editDetails.hidden = !c.canManage;
     editDetails.onclick = () => editCompetitionDetails();
+    const editRecap = $("#edit-comp-recap");
+    editRecap.hidden = !c.canManage || !APP.me?.approved;
+    function showRecap() {
+      $(".competition-recap", overviewPanel).innerHTML =
+        UI.renderVideoRecap(c.recap_video_id, "Tournament recap", "Tournament recap");
+      editRecap.textContent = c.recap_video_id ? "Edit tournament recap" : "Add tournament recap";
+    }
+    showRecap();
+    renderHighlights();
+    editRecap.onclick = () => UI.editVideoRecap({
+      videoId: c.recap_video_id,
+      path: `competitions/${id}/recap`,
+      label: "tournament recap",
+      onSave: (videoId) => {
+        c.recap_video_id = videoId;
+        showRecap();
+      },
+    });
     const editNotes = $("#edit-placement-notes");
     editNotes.hidden = !c.canManage || !APP.me?.approved || !c.entries.length;
     editNotes.onclick = () => {

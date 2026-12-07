@@ -38,6 +38,7 @@ export function openDb(path) {
  CREATE TABLE IF NOT EXISTS team_badges(id INTEGER PRIMARY KEY,name TEXT NOT NULL,image TEXT NOT NULL UNIQUE,updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS team_badge_links(code TEXT NOT NULL,gender TEXT NOT NULL,badge_id INTEGER NOT NULL REFERENCES team_badges(id),PRIMARY KEY(code,gender));
  CREATE TABLE IF NOT EXISTS competitions(id INTEGER PRIMARY KEY,game TEXT NOT NULL REFERENCES games(slug),owner INTEGER NOT NULL REFERENCES accounts(id),name TEXT NOT NULL,kind TEXT NOT NULL,format TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'registration',enrollment TEXT NOT NULL,deadline INTEGER,settings TEXT NOT NULL,created INTEGER NOT NULL,champion INTEGER);
+ CREATE TABLE IF NOT EXISTS competition_recaps(competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,video_id TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS competitions_game ON competitions(game,id);
  CREATE TABLE IF NOT EXISTS doubles_match_portraits(
    competition_id INTEGER REFERENCES competitions(id) ON DELETE CASCADE,
@@ -62,6 +63,7 @@ export function openDb(path) {
  CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY,game TEXT NOT NULL REFERENCES games(slug),competition_id INTEGER REFERENCES competitions(id),fixture_id INTEGER UNIQUE REFERENCES fixtures(id),format TEXT NOT NULL,score TEXT NOT NULL,a_score REAL NOT NULL,b_score REAL NOT NULL,outcome REAL NOT NULL,winner INTEGER,status TEXT NOT NULL DEFAULT 'submitted',revision INTEGER NOT NULL DEFAULT 1,submitted INTEGER NOT NULL,submitter INTEGER NOT NULL REFERENCES accounts(id),accepted INTEGER,acceptor INTEGER REFERENCES accounts(id),elo_enabled INTEGER NOT NULL DEFAULT 1,elo_checked INTEGER,elo_checker INTEGER REFERENCES accounts(id),rules TEXT NOT NULL,team_snapshot TEXT,forfeit INTEGER NOT NULL DEFAULT 0);
  CREATE INDEX IF NOT EXISTS matches_timeline ON matches(game,format,submitted,id);
  CREATE INDEX IF NOT EXISTS matches_review ON matches(game,status,elo_checked);
+ CREATE TABLE IF NOT EXISTS match_recaps(match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,video_id TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS match_players(match_id INTEGER NOT NULL REFERENCES matches(id),player_id INTEGER NOT NULL REFERENCES players(id),side INTEGER NOT NULL CHECK(side IN(0,1)),PRIMARY KEY(match_id,player_id));
  CREATE INDEX IF NOT EXISTS match_players_player ON match_players(player_id,match_id);
  CREATE TABLE IF NOT EXISTS confirmations(match_id INTEGER NOT NULL REFERENCES matches(id),revision INTEGER NOT NULL,side INTEGER NOT NULL,actor INTEGER NOT NULL REFERENCES accounts(id),PRIMARY KEY(match_id,revision,side));

@@ -197,6 +197,27 @@
           )),
     );
   }
+  function renderVideoRecap(videoId, heading, title) {
+    if (!videoId) return "";
+    const id = encodeURIComponent(videoId);
+    return `<section class="video-recap">
+      <div class="video-recap-heading">${heading ? `<h3>${esc(heading)}</h3>` : ""}<a class="btn btn-outline btn-sm" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Watch on YouTube</a></div>
+      <iframe src="https://www.youtube-nocookie.com/embed/${id}?playsinline=1&amp;rel=0" title="${esc(title)} on YouTube" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+    </section>`;
+  }
+  function editVideoRecap({ videoId, path, label = "recap", onSave }) {
+    const url = videoId ? "https://www.youtube.com/watch?v=" + videoId : "";
+    formDialog(
+      (videoId ? "Edit " : "Add ") + label,
+      field("YouTube video link", "recap-url", url, "url", 'maxlength="2048" autocomplete="off"') +
+        (videoId ? '<p class="hint">Clear the link and save to remove the recap.</p>' : ""),
+      async (form) => {
+        const { video_id } = await APP.api(path, { url: form.get("recap-url") }, "PATCH");
+        onSave(video_id);
+        toast(video_id ? "Recap saved." : "Recap removed.");
+      },
+    );
+  }
   function tabs(root = document) {
     $$("[role=tablist]", root).forEach((list) => {
       const items = $$("[role=tab]", list);
@@ -838,6 +859,19 @@
     const titleId = m.preview ? `fixture-overview-title-${m.fixture_id}` : `match-overview-title-${id}`;
     $(".dialog-head h2", d).id = titleId;
     d.setAttribute("aria-labelledby", titleId);
+    const editRecap = $("[data-edit-recap]", d);
+    if (editRecap) {
+      let videoId = m.recap_video_id;
+      editRecap.onclick = () => editVideoRecap({
+        videoId, path: `matches/${id}/recap`,
+        onSave: (savedId) => {
+          videoId = savedId;
+          $("[data-match-recap]", d).innerHTML = renderVideoRecap(videoId, "Recap", "Match recap");
+          editRecap.textContent = videoId ? "Edit recap" : "Add recap";
+          window.dispatchEvent(new CustomEvent("match-recap-changed", { detail: { matchId: id, videoId } }));
+        },
+      });
+    }
     const stageButtons = $$("[data-smash-stage]", d);
     stageButtons.forEach((button) => {
       button.onclick = () => {
@@ -1100,6 +1134,8 @@
     playerLink,
     playerGroupLabels,
     playerTagFilter,
+    renderVideoRecap,
+    editVideoRecap,
     catalogVisual,
     clubMark,
     pager,
