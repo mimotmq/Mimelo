@@ -2,6 +2,7 @@ import { bracketSeeds } from "./bracket-picks.js";
 import { bindFixtureScorePopover } from "./fixture-score-popover.js";
 import { watchFixtureNames } from "./fixture-names.js";
 import { shortPlayerName } from "./player-names.js";
+import { entrantName } from "./competition-entrants.js";
 
 const CARD_HEIGHT = 148,
   PITCH = 176,
@@ -323,7 +324,7 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
       entry = entries.get(id),
       ref = sourceRef(f["source_" + side]);
     if (entry) {
-      const names = entry.players.map((p) => p.name).join(" + ");
+      const names = entrantName(entry);
       return includeSeed && seeds.has(id)
         ? `${names}, seed ${seeds.get(id)}`
         : names;
@@ -355,8 +356,9 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
         (f.status === "bye" ? "–" : "?") +
         "</span>";
     const fitNames = entry && f.round > 1;
-    const identity =
-      racket && entry
+    const identity = entry?.team_name
+      ? UI.fitPlayerName(entry.team_name)
+      : racket && entry
         ? entry.players
             .map(
               (player) =>

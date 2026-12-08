@@ -373,6 +373,16 @@ export function checkoff(
   );
   return deferRebuild ? null : serializeMatch(db, getMatch(db, id), user);
 }
+function validateFootballTeams(db, game, score, previous = {}) {
+  const find = db.prepare("SELECT archived FROM teams WHERE id=? AND game=?");
+  for (const id of [score.teamA, score.teamB]) {
+    const team = find.get(id, game);
+    assert(team, "Choose teams from this edition.");
+    assert(!team.archived || id === previous.teamA || id === previous.teamB,
+      "Choose teams that are still in the catalog.");
+  }
+}
+
 function prepare(db, game, body, user, correction = null) {
   const g = db.prepare("SELECT * FROM games WHERE slug=?").get(game);
   assert(g, "Game not found.", 404);
@@ -465,11 +475,7 @@ function prepare(db, game, body, user, correction = null) {
       ),
   );
   if (g.kind === "fc")
-    for (const id of [sc.score.teamA, sc.score.teamB])
-      assert(
-        db.prepare("SELECT 1 FROM teams WHERE id=? AND game=?").get(id, game),
-        "Choose teams from this edition.",
-      );
+    validateFootballTeams(db, game, sc.score, correction ? json(correction.score) : undefined);
   const w = c?.settings.weights || json(g.weights);
   const rules = {
     version: 1,
@@ -480,7 +486,7 @@ function prepare(db, game, body, user, correction = null) {
   return { c, f, format, sides, sc, rules };
 }
 export function preview(db, game, body, user) {
-  const correction = body.edit && body.fixture ? getMatch(db, body.edit) : null;
+  const correction = body.edit ? getMatch(db, body.edit) : null;
   if (correction)
     assert(
       correction.game === game &&
@@ -746,13 +752,7 @@ export function edit(db, id, body, user, voided = false) {
       ),
   );
   if (json(m.rules).kind === "fc")
-    for (const tid of [sc.score.teamA, sc.score.teamB])
-      assert(
-        db
-          .prepare("SELECT 1 FROM teams WHERE id=? AND game=?")
-          .get(tid, m.game),
-        "Choose teams from this edition.",
-      );
+    validateFootballTeams(db, m.game, sc.score, previousScore);
   const playedAt =
     body.played_at === undefined ? m.played_at : playedTime(body.played_at);
   const duration =
@@ -760,8 +760,7 @@ export function edit(db, id, body, user, voided = false) {
       ? m.duration_minutes
       : durationMinutes(body.duration_minutes);
   rewindFixture(db, m);
-  const old = json(m.score),
-    sameTeams = old.teamA === sc.score.teamA && old.teamB === sc.score.teamB;
+  const sameTeams = previousScore.teamA === sc.score.teamA && previousScore.teamB === sc.score.teamB;
   db.prepare(
     "UPDATE matches SET score=?,a_score=?,b_score=?,outcome=?,winner=?,revision=revision+1,status=?,accepted=NULL,acceptor=NULL,elo_checked=NULL,elo_checker=NULL,elo_enabled=?,team_snapshot=?,played_at=?,duration_minutes=? WHERE id=?",
   ).run(

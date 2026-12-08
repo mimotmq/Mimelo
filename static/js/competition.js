@@ -25,6 +25,7 @@ APP.run(async () => {
     timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
   }).format(timestamp);
   const { aggregateRounds } = await import("./aggregate-rounds.js");
+  const { entrantName } = await import("./competition-entrants.js");
   const { bindFixtureScorePopover } =
     await import("./fixture-score-popover.js");
   const { watchFixtureNames } = await import("./fixture-names.js");
@@ -178,11 +179,7 @@ APP.run(async () => {
     tab.click();
     (tab.getClientRects().length ? tab : sectionSelect).focus();
   });
-  const name = (e) =>
-    c.entries
-      .find((x) => x.id === e)
-      ?.players.map((p) => p.name)
-      .join(" + ") || "To be decided";
+  const name = (id) => entrantName(c.entries.find((entry) => entry.id === id));
   const userEntry = () =>
     c.entries.find((e) => e.players.some((p) => p.id === APP.me?.player_id));
   function renderHighlights() {
@@ -451,7 +448,7 @@ APP.run(async () => {
         : leaders[0]?.played && leaders[1]?.tiedWithPrevious
           ? "Tied"
           : leaders[0]?.played
-            ? leaders[0].players.map((p) => p.name).join(" + ")
+            ? name(leaders[0].entry)
             : "Undecided",
     );
     text("[data-comp-players]", c.players);
@@ -662,7 +659,7 @@ APP.run(async () => {
               .slice(0, 3)
               .map(
                 (row) =>
-                  `<li>${row.players.map((p) => UI.playerLink(p)).join(" + ")}</li>`,
+                  `<li>${UI.entrantLinks(c.entries.find((entry) => entry.id === row.entry), row.players)}</li>`,
               )
               .join("")}</ol></div>`,
         )
@@ -758,14 +755,23 @@ APP.run(async () => {
             };
             const playerSide = (side, away) => {
               const entry = f[side];
+              const players = lineup(entry);
+              const teamName = c.entries.find((candidate) => candidate.id === entry)?.team_name;
               const ref = sourceRef(f["source_" + side]);
               const placeholder =
                 ref && fixtureLabels.has(ref.fixture)
                   ? `${ref.outcome === "loser" ? "Loser" : "Winner"} of ${fixtureLabels.get(ref.fixture)}`
                   : "To be decided";
               const seed = isKnockout(f) ? seeds.get(entry) : null;
+              if (teamName) {
+                const photos = players.map((p) => UI.avatar(p.name, "avatar-xs", p.photo)).join("");
+                const identity = UI.fitPlayerName(teamName);
+                return `<span class="fixture-side ${away ? "fixture-away" : "fixture-home"}" title="${esc(players.map((p) => p.name).join(" + "))}"><span class="fixture-person">${away
+                  ? identity + photos + (seed ? seedBadge(seed) : "")
+                  : (seed ? seedBadge(seed) : "") + photos + identity}</span></span>`;
+              }
               return `<span class="fixture-side ${away ? "fixture-away" : "fixture-home"}">${
-                lineup(entry)
+                players
                   .map((p, i) => {
                     const identity = !isKnockout(f) || f.round > 1
                       ? UI.fitPlayerName(p.name)
@@ -1067,6 +1073,12 @@ APP.run(async () => {
     panel.innerHTML = `<div class="panel-head"><h2>${mutable ? "Entrants & registration" : "Competition entrants"}</h2><span class="chip">${UI.count(c.entries.length, "entry", "entries")}</span></div><div class="panel-body"><div class="form-actions">${open && !userEntry() ? button("Register", "register") : ""}${c.canManage && mutable ? button("Add entrants", "add-entry") + button("Edit rules", "rules") + button("Set seeds", "seeds") + (c.state === "registration" ? button("Close registration", "close") : "") + button("Generate draw", "draw") : ""}</div><div class="table-wrap"><table><thead><tr><th>Seed</th><th>Entrant</th><th>Action</th></tr></thead><tbody>${c.entries.map((e) => `<tr><td>${e.seed || "—"}</td><td>${esc(name(e.id))}${c.format === "doubles" && e.players.length === 1 ? " · awaiting partner" : ""}</td><td>${mutable && (c.canManage || e.players.some((p) => p.id === APP.me?.player_id)) ? button("Withdraw", "withdraw", `data-entry="${e.id}"`) : ""}</td></tr>`).join("") || '<tr><td colspan="3">No entries yet.</td></tr>'}</tbody></table></div>${c.canManage && mutable && c.format === "doubles" ? button("Pair individual entries", "pair") : ""}</div>`;
     for (const [i, e] of c.entries.entries()) {
       const row = panel.querySelectorAll("tbody tr")[i];
+      if (e.team_name) {
+        const partners = document.createElement("small");
+        partners.className = "entrant-roster";
+        partners.textContent = e.players.map((player) => player.name).join(" + ");
+        row.cells[1].append(partners);
+      }
       for (const change of e.changes || []) {
         const detail = document.createElement("small");
         detail.style.display = "block";
@@ -1081,6 +1093,16 @@ APP.run(async () => {
       }
       if (APP.me?.approved && c.format === "doubles" && e.players.length === 2 &&
           (c.canManage || e.players.some((player) => player.id === APP.me.player_id))) {
+        row.cells[2].insertAdjacentHTML("beforeend", button("Edit team name", "team-name"));
+        $("[data-action=team-name]", row).onclick = () => UI.formDialog(
+          "Team name",
+          field("Team name", "teamName", e.team_name || "", "text", 'maxlength="60"') +
+            '<p class="hint">Leave blank to use the players’ names.</p>',
+          async (data) => {
+            await APP.api(`competitions/${id}/entries/${e.id}/team-name`, { name: data.get("teamName") }, "PATCH");
+            await load();
+          },
+        );
         row.cells[2].insertAdjacentHTML("beforeend", button("Team photos", "team-photos"));
         $("[data-action=team-photos]", row).onclick = async () => {
           const { mountMatchPhotoEditor } = await import("./match-photo-editor.js");
@@ -1202,6 +1224,14 @@ APP.run(async () => {
       $('[data-action="conferences"]', form).onclick = async () => {
         const { configureConferences } = await import("./conference-setup.js");
         configureConferences(c, load);
+      };
+    }
+    if (c.canManage && mutable && c.kind === "groups") {
+      const form = $(".form-actions", panel);
+      $('[data-action="draw"]', form).insertAdjacentHTML("beforebegin", button("Assign groups", "assign-groups"));
+      $('[data-action="assign-groups"]', form).onclick = async () => {
+        const { configureGroups } = await import("./assignment-board.js");
+        configureGroups(c, load);
       };
     }
     if (!mutable) {

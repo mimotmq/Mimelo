@@ -72,6 +72,7 @@ import {
   serializeCompetition,
   competitionNamesFor,
   qualificationCount,
+  validateGroupAssignments,
 } from "./competitions.js";
 import {
   submit,
@@ -668,7 +669,7 @@ export async function createApp(options = {}) {
     const team = (
       db
         .prepare(
-          "SELECT t.* FROM matches m JOIN match_players mp ON mp.match_id=m.id JOIN teams t ON t.id=CASE WHEN mp.side=0 THEN json_extract(m.score,'$.teamA') ELSE json_extract(m.score,'$.teamB') END WHERE mp.player_id=? AND m.game=? AND m.status<>'voided' ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 1",
+          "SELECT t.* FROM matches m JOIN match_players mp ON mp.match_id=m.id JOIN teams t ON t.id=CASE WHEN mp.side=0 THEN json_extract(m.score,'$.teamA') ELSE json_extract(m.score,'$.teamB') END WHERE mp.player_id=? AND m.game=? AND m.status<>'voided' AND t.archived=0 ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 1",
         )
         .get(id, g.slug) || null
     );
@@ -821,11 +822,14 @@ export async function createApp(options = {}) {
     return { ...t, image: catalogImage(db, req.params.game, "team", t.code) };
   });
   app.get("/api/teams/:game", async (req) => {
-    game(req.params.game);
+    const slug = req.params.game;
+    game(slug);
+    const archived = req.query.archived === "1" ? 1 : 0;
+    if (archived) gameAdmin(req, slug);
     const { limit, offset } = page(req.query),
-      conditions = ["game=?", "(name LIKE ? OR code LIKE ?)"],
+      conditions = ["game=?", "archived=?", "(name LIKE ? OR code LIKE ?)"],
       q = `%${String(req.query.q || "").slice(0, 100)}%`,
-      values = [req.params.game, q, q];
+      values = [slug, archived, q, q];
     for (const key of ["gender", "nation", "league"])
       if (req.query[key]) {
         conditions.push(
@@ -840,10 +844,10 @@ export async function createApp(options = {}) {
         .prepare(
           "SELECT DISTINCT " +
             key +
-            " AS value FROM teams WHERE game=? ORDER BY " +
+            " AS value FROM teams WHERE game=? AND archived=? ORDER BY " +
             key,
         )
-        .all(req.params.game)
+        .all(slug, archived)
         .map((r) => r.value);
     return {
       total: db
@@ -935,6 +939,62 @@ export async function createApp(options = {}) {
       audit(db, u, "teams.import", req.params.game, { rows: rows.length });
     });
     return { imported: rows.length };
+  });
+  function removalCategory(slug, gender) {
+    assert(game(slug).kind === "fc", "Team catalogs are for EA FC.");
+    assert(gender === "men" || gender === "women", "Choose a team category.");
+    return gender;
+  }
+  app.post("/api/teams/:game/removal/preview", async (req) => {
+    const slug = req.params.game;
+    gameAdmin(req, slug);
+    const { csv, gender } = req.body || {};
+    const category = removalCategory(slug, gender);
+    let { codes } = req.body || {};
+    if (csv !== undefined) {
+      assert(typeof csv === "string" && csv.length <= 256_000, "Choose a CSV under 256 KB.");
+      let rows;
+      try {
+        rows = parse(csv, {
+          columns: (headers) => headers.map((header) => header.toLowerCase().trim()),
+          skip_empty_lines: true,
+          trim: true,
+          bom: true,
+        });
+      } catch {
+        fail("Could not read the CSV. Include a code column and optionally name and gender.");
+      }
+      assert(rows.every((row) => row.code), "Include a code for each team in the CSV.");
+      assert(rows.every((row) => !row.gender || row.gender.toLowerCase() === category),
+        "Choose the category that matches the gender column in the CSV.");
+      codes = rows.map((row) => row.code);
+    }
+    assert(Array.isArray(codes) && codes.length >= 1 && codes.length <= 1000,
+      "Enter between 1 and 1,000 team codes.");
+    const wanted = [...new Set(codes.map((code) => textValue(code, 40)))];
+    const teams = db.prepare(`SELECT id,code,name,league FROM teams WHERE game=? AND gender=? COLLATE NOCASE
+      AND archived=0 AND code IN (SELECT value FROM json_each(?)) ORDER BY name,id`)
+      .all(slug, category, JSON.stringify(wanted));
+    const matched = new Set(teams.map(({ code }) => code));
+    return { teams, missing: wanted.filter((code) => !matched.has(code)) };
+  });
+  app.patch("/api/teams/:game/removal", async (req) => {
+    const slug = req.params.game;
+    const user = gameAdmin(req, slug);
+    const { ids, gender, archived } = req.body || {};
+    const category = removalCategory(slug, gender);
+    assert(typeof archived === "boolean", "Choose whether to remove or restore these teams.");
+    assert(Array.isArray(ids) && ids.length >= 1 && ids.length <= 1000 &&
+      ids.every((id) => Number.isSafeInteger(id) && id > 0) && new Set(ids).size === ids.length,
+      "Choose between 1 and 1,000 distinct teams.");
+    return tx(() => {
+      const result = db.prepare(`UPDATE teams SET archived=? WHERE game=? AND gender=? COLLATE NOCASE
+        AND archived=? AND id IN (SELECT value FROM json_each(?))`)
+        .run(Number(archived), slug, category, Number(!archived), JSON.stringify(ids));
+      assert(result.changes === ids.length, "The team list changed. Refresh and try again.", 409);
+      audit(db, user, archived ? "teams.remove" : "teams.restore", slug, { ids, gender: category });
+      return { changed: result.changes };
+    });
   });
   app.get("/api/games/:slug/recent-competitions", async (req) => {
     const slug = req.params.slug;
@@ -1262,6 +1322,9 @@ export async function createApp(options = {}) {
             c.format,
           ),
           weights: c.settings.weights,
+          ...(c.kind === "groups" && c.settings.groupAssignments
+            ? { groupAssignments: c.settings.groupAssignments }
+            : {}),
           ...(c.kind === "league" && c.settings.conferenceLayout
             ? {
                 conferenceLayout: c.settings.conferenceLayout,
@@ -1286,6 +1349,25 @@ export async function createApp(options = {}) {
       }
       audit(db, u, "competition.edit", c.id);
       return competitionNamesFor(u, serializeCompetition(db, getCompetition(db, c.id)));
+    });
+  });
+  app.patch("/api/competitions/:id/groups", async (req) => {
+    const user = signed(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      assert(c.kind === "groups" && ["registration", "closed"].includes(c.state),
+        "Assign groups before generating the draw.", 409);
+      const { groups } = req.body || {};
+      if (groups === null) delete c.settings.groupAssignments;
+      else {
+        validateGroupAssignments(c, groups, entries(db, c.id)
+          .filter((entry) => !entry.withdrawn).map((entry) => entry.id));
+        c.settings.groupAssignments = groups;
+      }
+      db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+      audit(db, user, "competition.group-assignments", c.id, { groups });
+      return { ok: true };
     });
   });
   app.patch("/api/competitions/:id/conferences", async (req) =>
@@ -1613,6 +1695,24 @@ export async function createApp(options = {}) {
         req.body.effective,
       );
       return { ok: true };
+    });
+  });
+  app.patch("/api/competitions/:id/entries/:entry/team-name", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      const entryId = integer(req.params.entry, 1);
+      const entry = entries(db, c.id).find(({ id }) => id === entryId);
+      assert(c.format === "doubles" && entry && !entry.withdrawn && entry.players.length === 2,
+        "Choose a doubles team.", 404);
+      assert(organizer(db, user, c) || entry.players.some((player) => player.id === user.player_id),
+        "Organizer or teammate access required.", 403);
+      const { name } = req.body || {};
+      assert(typeof name === "string" && name.trim().length <= 60, "Enter a team name of up to 60 characters.");
+      const teamName = name.trim();
+      db.prepare("UPDATE entrants SET team_name=? WHERE id=?").run(teamName, entry.id);
+      audit(db, user, "competition.team-name", c.id, { entry: entry.id, name: teamName });
+      return { team_name: teamName };
     });
   });
   app.patch("/api/competitions/:id/entries/:entry/note", async (req) => {

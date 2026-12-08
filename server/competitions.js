@@ -25,6 +25,7 @@ import { STAGED_LEAGUE } from "../static/js/league-calendar.js";
 import { validatePickleballFormat } from "./scoring.js";
 import { bracketSeedOrder, isBracketFixture } from "../static/js/bracket-picks.js";
 import { aggregateRounds } from "../static/js/aggregate-rounds.js";
+import { groupLabel } from "../static/js/competition-entrants.js";
 export function getCompetition(db, id) {
   const c = db.prepare("SELECT * FROM competitions WHERE id=?").get(Number(id));
   assert(c, "Competition not found.", 404);
@@ -721,11 +722,26 @@ function bracket(db, c, ids) {
     );
   }
 }
-function groupLabel(index) {
-  let label = "";
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
-    label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
-  return label;
+export function validateGroupAssignments(c, groups, ids, complete = false) {
+  assert(Array.isArray(groups) && groups.length === c.settings.groupCount &&
+    groups.every(Array.isArray), "Save assignments for the current number of groups.");
+  const eligible = new Set(ids);
+  const assigned = new Set();
+  for (const group of groups) {
+    for (const id of group) {
+      assert(eligible.has(id) && !assigned.has(id),
+        "Assign each current entrant to at most one group.");
+      assigned.add(id);
+    }
+  }
+  if (complete) {
+    assert(assigned.size === eligible.size, "Assign every entrant to a group before generating the draw.");
+    const smallest = Math.min(...groups.map((group) => group.length));
+    assert(smallest >= 2, "Every group needs at least two entries.");
+    assert(c.settings.advance <= smallest, "Too many qualifiers for the smallest group.");
+    assert(!c.settings.extraCount || c.settings.extraPlace <= smallest,
+      "Every group must contain the selected extra-qualifier finishing position.");
+  }
 }
 function league(db, c, ids, pool = "") {
   let list = [...ids];
@@ -828,25 +844,16 @@ export function draw(db, c, user) {
     }
   } else if (c.kind === "league") league(db, c, ids);
   else if (c.kind === "groups") {
-    assert(
-      c.settings.groupCount * 2 <= ids.length,
-      "Every group needs at least two entries.",
-    );
-    assert(
-      c.settings.advance < Math.floor(ids.length / c.settings.groupCount) + 1,
-      "Too many qualifiers per group.",
-    );
-    assert(
-      !c.settings.extraCount ||
-        c.settings.extraPlace <= Math.floor(ids.length / c.settings.groupCount),
-      "Every group must contain the selected extra-qualifier finishing position.",
-    );
-    const buckets = Array.from({ length: c.settings.groupCount }, () => []);
-    ids.forEach((id, i) => {
-      const row = Math.floor(i / buckets.length),
-        col = i % buckets.length;
-      buckets[row % 2 ? buckets.length - 1 - col : col].push(id);
-    });
+    const buckets = c.settings.groupAssignments ??
+      Array.from({ length: c.settings.groupCount }, () => []);
+    if (!c.settings.groupAssignments) {
+      ids.forEach((id, i) => {
+        const row = Math.floor(i / buckets.length),
+          col = i % buckets.length;
+        buckets[row % 2 ? buckets.length - 1 - col : col].push(id);
+      });
+    }
+    validateGroupAssignments(c, buckets, ids, true);
     buckets.forEach((ids, i) => league(db, c, ids, groupLabel(i)));
   } else bracket(db, c, ids);
   db.prepare("UPDATE competitions SET state='active' WHERE id=?").run(c.id);
@@ -1377,6 +1384,7 @@ export function competitionNamesFor(viewer, competition) {
     organizers: competition.organizers.map((player) => playerFor(viewer, player)),
     entries: competition.entries.map((entry) => ({
       ...entry,
+      team_name: "",
       players: entry.players.map((player) => playerFor(viewer, player)),
       changes: rosterChangesFor(viewer, entry.changes),
       substitutes: rosterChangesFor(viewer, entry.substitutes),

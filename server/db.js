@@ -187,6 +187,16 @@ export function openDb(path) {
     db.exec(`ALTER TABLE entrants ADD COLUMN placement_notes TEXT NOT NULL DEFAULT '{}';
       INSERT INTO migrations VALUES(13);`);
   })();
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM migrations WHERE version=14").get()) return;
+    db.exec(`ALTER TABLE entrants ADD COLUMN team_name TEXT NOT NULL DEFAULT '';
+      INSERT INTO migrations VALUES(14);`);
+  })();
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM migrations WHERE version=15").get()) return;
+    db.exec(`ALTER TABLE teams ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1));
+      INSERT INTO migrations VALUES(15);`);
+  })();
   // Connected overlaps form a single sortable group. This makes the ordering
   // deterministic even when A overlaps B and B overlaps C, but A misses C.
   db.exec(`CREATE TEMP VIEW match_chronology AS

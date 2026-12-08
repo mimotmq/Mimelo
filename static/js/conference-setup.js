@@ -1,9 +1,10 @@
 import { STAGED_LEAGUE, UVA_CALENDAR } from "./league-calendar.js";
+import { mountAssignmentBoard } from "./assignment-board.js";
+import { entrantName as name } from "./competition-entrants.js";
 
 export function configureConferences(c, reload) {
   const { esc, select, field } = UI;
   const entries = c.entries.filter((entry) => !entry.withdrawn);
-  const name = (entry) => entry.players.map((player) => player.name).join(" + ");
   const layout = c.settings.conferenceLayout;
   const canStage = c.game === "pickleball" && c.format === "doubles";
   const wasStaged = layout?.preset === STAGED_LEAGUE;
@@ -40,13 +41,18 @@ export function configureConferences(c, reload) {
     '<h3>Regular-season games per entrant</h3><div class="form-grid">' +
     [["division", "In division"], ["conference", "Other divisions in conference"], ["cross", "Other conference"]]
       .map(([key, label]) => field(label, key, games[key], "number", 'min="0" max="64" required')).join("") +
-    '</div><h3>Division assignments</h3><datalist id="division-names">' +
+    '</div><h3>Division assignments</h3><p class="hint">Drag entrants between divisions or use the menu on each card.</p>' +
+    '<div data-assignment-board></div><div class="form-actions assignment-add-division">' +
+    '<input class="input" type="text" maxlength="50" placeholder="Division name" aria-label="New division name" data-new-division>' +
+    '<select class="select" aria-label="Conference for new division" data-new-division-conference></select>' +
+    '<button class="btn btn-outline btn-sm" type="button" data-add-division>Add division</button></div>' +
+    '<details><summary>Assignments and seeds</summary><datalist id="division-names">' +
     names.map((item) => `<option value="${item}"></option>`).join("") +
     '</datalist><p class="hint" data-standard>Leave playoff seeds blank for automatic qualification.</p>' +
     '<p class="hint" data-staged>Division seed controls the crossover rotation. For Swiss, use two equal conferences and one Swiss week per interconference game.</p>' +
     (wasStaged ? "" : '<label class="check" data-staged><input type="checkbox" name="uva-default-rules" checked> Use the UVA scoring and standings defaults</label>') +
     '<div class="table-wrap"><table><thead><tr><th>Entrant</th><th>Conference</th><th>Division</th><th data-standard>Fixed playoff seed</th><th data-staged>Division seed</th></tr></thead><tbody>' +
-    assignments + '</tbody></table></div>' +
+    assignments + '</tbody></table></div></details>' +
     '<details data-standard><summary>Manual crossover fixtures</summary><p>Reserve an opponent and round. The scheduler fills the remaining quota.</p><div data-crossovers></div><button class="btn btn-outline" type="button" data-add-game>Add fixture</button></details>' +
     '<details data-staged open><summary>Game weeks and playoffs</summary><p class="hint">Dates use Eastern time. The final day ends at 11:59 PM.</p><div data-game-weeks></div><button class="btn btn-outline btn-sm" type="button" data-add-week>Add game week</button><div class="form-grid">' +
     [["Seed-lock deadline", "seedLock"], ["Playoff day", "playoffDay"], ["Rain date", "rainDay"]]
@@ -142,26 +148,97 @@ export function configureConferences(c, reload) {
   mode?.addEventListener("change", updateMode);
 
   const conferenceFields = dialog.querySelector("[data-conference-names]");
+  const conferenceNames = () => [...conferenceFields.querySelectorAll("input")]
+    .map((input, i) => input.value.trim() || "Conference " + (i + 1));
+  const assignmentRows = new Map([...dialog.querySelectorAll("[data-entry]")]
+    .map((row) => [Number(row.dataset.entry), row]));
+  const entryConference = (row) => row.querySelector("[data-entry-conference]");
+  const entryDivision = (row) => row.querySelector("[data-entry-division]");
+  const divisionSeed = (row) => row.querySelector("[data-rotation-seed]");
+  const location = (row) => [Number(entryConference(row).value), entryDivision(row).value.trim()];
+  const divisionNames = confs.map(({ divisions }) => new Set(divisions.map(({ name }) => name)));
+  const extraConference = dialog.querySelector("[data-new-division-conference]");
+  const extraDivision = dialog.querySelector("[data-new-division]");
+  function rowsInDivision(conference, division) {
+    return [...assignmentRows.values()].filter((row) => {
+      const [current, name] = location(row);
+      return current === conference && name === division;
+    });
+  }
+  function renumberDivision(conference, division) {
+    rowsInDivision(conference, division)
+      .sort((a, b) => Number(divisionSeed(a).value) - Number(divisionSeed(b).value))
+      .forEach((row, index) => { divisionSeed(row).value = index + 1; });
+  }
+  const renderBoard = mountAssignmentBoard(dialog.querySelector("[data-assignment-board]"), () => {
+    for (const row of assignmentRows.values()) {
+      const [conference, division] = location(row);
+      divisionNames[conference].add(division);
+    }
+    return conferenceNames().map((title, conference) => ({
+      title,
+      lanes: [...divisionNames[conference]].map((division) => ({
+        title: division || "Unnamed division",
+        destination: title + " · " + (division || "Unnamed division"),
+        division, conference,
+        entries: rowsInDivision(conference, division).map((row) =>
+          entries.find(({ id }) => id === Number(row.dataset.entry))),
+      })),
+    }));
+  }, (id, { conference, division }) => {
+    const row = assignmentRows.get(id);
+    const [previousConference, previousDivision] = location(row);
+    const size = rowsInDivision(conference, division).length;
+    entryConference(row).value = conference;
+    entryDivision(row).value = division;
+    divisionSeed(row).value = size + 1;
+    renumberDivision(previousConference, previousDivision);
+    renumberDivision(conference, division);
+  });
   function refreshConferenceOptions() {
-    const options = [...conferenceFields.querySelectorAll("input")].map((input, i) =>
-      `<option value="${i}">${esc(input.value || "Conference " + (i + 1))}</option>`).join("");
-    for (const box of dialog.querySelectorAll("[data-entry-conference]")) {
+    const options = conferenceNames().map((name, i) =>
+      `<option value="${i}">${esc(name)}</option>`).join("");
+    for (const box of [...dialog.querySelectorAll("[data-entry-conference]"), extraConference]) {
       const current = Number(box.value);
       box.innerHTML = options;
       box.value = String(Math.min(current, conferenceCount - 1));
     }
+    renderBoard();
   }
+  refreshConferenceOptions();
+  for (const row of assignmentRows.values()) {
+    entryConference(row).addEventListener("change", renderBoard);
+    entryDivision(row).addEventListener("change", renderBoard);
+  }
+  function addDivision() {
+    const name = extraDivision.value.trim();
+    if (!name) {
+      extraDivision.focus();
+      return;
+    }
+    divisionNames[Number(extraConference.value)].add(name);
+    extraDivision.value = "";
+    renderBoard();
+  }
+  dialog.querySelector("[data-add-division]").onclick = addDivision;
+  extraDivision.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addDivision();
+  });
   conferenceFields.oninput = refreshConferenceOptions;
   dialog.querySelector("[data-add-conference]").onclick = () => {
     if (conferenceCount >= 16) return;
     conferenceFields.insertAdjacentHTML("beforeend", conferenceField(conferenceCount, "Conference " + (conferenceCount + 1)));
     conferenceCount++;
+    divisionNames.push(new Set());
     refreshConferenceOptions();
   };
   dialog.querySelector("[data-remove-conference]").onclick = () => {
     if (conferenceCount <= 2) return;
     conferenceFields.lastElementChild.remove();
     conferenceCount--;
+    divisionNames.pop();
     refreshConferenceOptions();
   };
 

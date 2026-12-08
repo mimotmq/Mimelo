@@ -502,7 +502,7 @@ APP.run(async () => {
           )
           .join(
             "",
-          )}</div><button class="btn btn-outline">Save weights for future competitions</button></form>${g.kind === "fc" ? '<hr><h3>Team catalog</h3><div class="form-actions">' + button("Add team", "add-team") + '<label class="btn btn-outline">Import CSV / XLSX<input type="file" id="catalog-import" accept=".csv,.xlsx" hidden></label></div><p class="hint">Columns: code, name, overall, nation, league, gender. Empty overall values block Elo checkoff until supplied.</p><input class="input" type="search" id="catalog-search" placeholder="Search teams" aria-label="Search team catalog"><div id="catalog-table"></div>' : ""}<p id="admin-message" class="hint" role="alert"></p>`,
+          )}</div><button class="btn btn-outline">Save weights for future competitions</button></form>${g.kind === "fc" ? '<hr><h3>Team catalog</h3><div class="form-actions">' + button("Add team", "add-team") + '<label class="btn btn-outline">Import CSV / XLSX<input type="file" id="catalog-import" accept=".csv,.xlsx" hidden></label>' + button("Remove teams", "remove-teams") + '</div><p class="hint">Columns: code, name, overall, nation, league, gender. Empty overall values block Elo checkoff until supplied.</p><input class="input" type="search" id="catalog-search" placeholder="Search teams" aria-label="Search team catalog">' + select("Catalog view", "catalog-view", [["0", "Active teams"], ["1", "Removed teams"]], "0") + '<div id="catalog-table"></div>' : ""}<p id="admin-message" class="hint" role="alert"></p>`,
       );
     $("[data-action=recalculate]", d).onclick = async () => {
       try {
@@ -570,31 +570,61 @@ APP.run(async () => {
         },
       );
     $("[data-action=add-team]", d).onclick = () => teamForm();
+    const catalogView = $("#field-catalog-view", d);
+    async function removalDialog(team) {
+      const { removeTeams } = await import("./team-removal.js");
+      removeTeams(slug, async (changed) => {
+        UI.toast("Removed " + UI.count(changed, "team", "teams") + ".");
+        await catalog();
+      }, team);
+    }
+    $("[data-action=remove-teams]", d).onclick = () => removalDialog().catch((error) => UI.toast(error.message));
+    let catalogRequest = 0;
     async function catalog(offset = 0) {
+      const request = ++catalogRequest;
+      const archived = catalogView.value === "1";
       const r = await APP.api(
         "teams/" +
           slug +
           "?offset=" +
           offset +
+          "&archived=" + catalogView.value +
           "&q=" +
           encodeURIComponent($("#catalog-search", d).value),
       );
+      if (request !== catalogRequest || !d.isConnected) return;
       $("#catalog-table", d).innerHTML =
         '<div class="table-wrap"><table><thead><tr><th>Team</th><th>Overall</th><th></th></tr></thead><tbody>' +
         r.rows
           .map(
             (t) =>
-              `<tr><td>${esc(t.name)}<small> · ${esc(t.code)}</small></td><td>${t.overall ?? "<b>Needed for Elo</b>"}</td><td>${button("Edit", "edit-team", `data-team="${t.id}"`)}</td></tr>`,
+              `<tr><td>${esc(t.name)}<small> · ${esc(t.code)}</small></td><td>${t.overall ?? "<b>Needed for Elo</b>"}</td><td>${button("Edit", "edit-team", `data-team="${t.id}"`)}${button(archived ? "Restore" : "Remove", archived ? "restore-team" : "remove-team", `data-team="${t.id}"`)}</td></tr>`,
           )
           .join("") +
         "</tbody></table></div>";
       UI.pager($("#catalog-table", d), r, catalog);
-      $$("[data-team]", d).forEach(
-        (b) =>
-          (b.onclick = () =>
-            teamForm(r.rows.find((t) => t.id === Number(b.dataset.team)))),
-      );
+      for (const control of $$("[data-team]", d)) {
+        const team = r.rows.find((t) => t.id === Number(control.dataset.team));
+        control.onclick = async () => {
+          try {
+            if (control.dataset.action === "edit-team") teamForm(team);
+            if (control.dataset.action === "remove-team") await removalDialog(team);
+            if (control.dataset.action === "restore-team") {
+              control.disabled = true;
+              await APP.api(`teams/${slug}/removal`, {
+                gender: team.gender.toLowerCase(), ids: [team.id], archived: false,
+              }, "PATCH");
+              await catalog();
+              UI.toast("Team restored.");
+            }
+          } catch (error) {
+            control.disabled = false;
+            UI.toast(error.message);
+          }
+        };
+      }
     }
+    catalogView.onchange = () => catalog().catch((error) => UI.toast(error.message));
     $("#catalog-search", d).oninput = () => {
       clearTimeout(timer);
       timer = setTimeout(

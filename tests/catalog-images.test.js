@@ -309,6 +309,37 @@ test("bulk badge import validates archives and stale previews, and supports expl
   );
 });
 
+test("admins preview a team removal CSV and can restore a removed team", async (t) => {
+  const h = await setup(t);
+  await h.app.listen({ host: "127.0.0.1", port: 0 });
+  const base = "http://127.0.0.1:" + h.app.server.address().port;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().addCookies([
+    { name: "sid", value: h.headers[0].cookie.slice(4), url: base },
+  ]);
+  await page.goto(base + "/admin.html");
+  await page.locator('[data-action="game-admin"][data-game="eafc27"]').click();
+  await page.getByRole("button", { name: "Remove teams", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove teams", exact: true });
+  await dialog.getByLabel("Team removal CSV").setInputFiles({
+    name: "retired.csv", mimeType: "text/csv",
+    buffer: Buffer.from('code,name,gender\nAAA,"Team, AAA",Men\nZZZ,Team ZZZ,Men\n'),
+  });
+  await dialog.getByRole("button", { name: "Preview removal" }).click();
+  await dialog.getByRole("cell", { name: "Team AAA", exact: true }).waitFor();
+  await dialog.getByText("Codes outside this active catalog: ZZZ").waitFor();
+  await dialog.getByRole("button", { name: "Remove 1 team", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("combobox", { name: "Catalog view" }).selectOption("1");
+  const removed = page.locator("#catalog-table").getByRole("row").filter({ hasText: "Team AAA" });
+  await removed.getByRole("button", { name: "Restore" }).click();
+  await removed.waitFor({ state: "hidden" });
+  await page.getByRole("combobox", { name: "Catalog view" }).selectOption("0");
+  await page.locator("#catalog-table").getByRole("row").filter({ hasText: "Team AAA" }).waitFor();
+});
+
 test("admins preview and apply a bulk crest ZIP on mobile", async (t) => {
   const h = await setup(t);
   await h.app.listen({ host: "127.0.0.1", port: 0 });

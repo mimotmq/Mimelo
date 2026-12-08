@@ -1012,6 +1012,12 @@
     chooser.onchange = () => render(views.find((view) => view.value === chooser.value).tables);
     chooser.onchange();
   }
+  function entrantLinks(entry, players = entry.players) {
+    const roster = players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name))).join(" + ");
+    return entry?.team_name
+      ? `<strong>${esc(entry.team_name)}</strong><span class="entrant-roster">${roster}</span>`
+      : roster;
+  }
   function standingsTable(c, rows, highlight = [], { legend = true } = {}) {
     const kind = APP.games.find((g) => g.slug === c.game)?.kind;
     const withdrawn = new Map(
@@ -1024,9 +1030,10 @@
     const replaced = new Set(changes?.outgoing);
     const replacements = new Set(changes?.incoming);
     const entrants = new Map((c.entries || []).map((entry) => [entry.id, entry]));
-    const entryNames = (ids) => [...ids].map((id) =>
-      entrants.get(id)?.players.map((p) => p.name).join(" + "),
-    ).filter(Boolean);
+    const entryNames = (ids) => [...ids].map((id) => {
+      const entry = entrants.get(id);
+      return entry?.team_name || entry?.players.map((p) => p.name).join(" + ");
+    }).filter(Boolean);
     const round = c.kind === "league" ? "playoffs" : "knockout stage";
     const standingNote = (row) => {
       const details = seatHistory(row);
@@ -1104,7 +1111,7 @@
         const cells = columns
           .map((key) => `<td data-stat="${key}">${statText(row, key)}</td>`)
           .join("");
-        return `<tr${progressAttrs}${standing ? ` data-standing="${standing}"` : ""}${row.players.some((p) => highlight.includes(p.id)) ? ' class="match-standings-highlight"' : ""}><td class="standings-rank">${row.position}${standingNote(row)}</td><td class="standings-player">${row.pool ? `<span class="chip">Group ${esc(row.pool)}</span> ` : ""}<span class="seat-identity">${row.players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name))).join(" + ")}</span>${standing ? `<span class="sr-only">${standingsLabels[standing]}</span>` : ""}</td>${cells}</tr>`;
+        return `<tr${progressAttrs}${standing ? ` data-standing="${standing}"` : ""}${row.players.some((p) => highlight.includes(p.id)) ? ' class="match-standings-highlight"' : ""}><td class="standings-rank">${row.position}${standingNote(row)}</td><td class="standings-player">${row.pool ? `<span class="chip">Group ${esc(row.pool)}</span> ` : ""}<span class="seat-identity">${entrantLinks(entrants.get(row.entry), row.players)}</span>${standing ? `<span class="sr-only">${standingsLabels[standing]}</span>` : ""}</td>${cells}</tr>`;
       })
       .join("");
     return `${legend ? standingsLegend(statuses) : ""}<div class="table-wrap competition-standings-table stat-table"><table><thead><tr><th scope="col" class="standings-rank">#</th><th scope="col" class="standings-player">${c.format === "doubles" ? "Pair" : "Player"}</th>${headings}</tr></thead><tbody>${body}</tbody></table></div>`;
@@ -1132,6 +1139,7 @@
     field,
     select,
     playerLink,
+    entrantLinks,
     playerGroupLabels,
     playerTagFilter,
     renderVideoRecap,

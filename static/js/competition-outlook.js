@@ -57,12 +57,7 @@ export function renderCompetitionOutlook(c) {
   section.innerHTML = `<div class="panel-head"><div><h2>Competition outlook</h2><p>Updated from accepted results and current Elo</p></div><span class="chip">Estimated chances</span></div><div class="competition-outlook-scroll"><table><thead><tr><th>${c.format === "doubles" ? "Pair" : "Player"}</th><th>Win title</th>${projection.qualification_label ? `<th>${qualifier}</th>` : ""}</tr></thead><tbody>${rows
     .map(
       (row) =>
-        `<tr data-progress="${displayStatus(row).status}"><td>${entries
-          .get(row.entry)
-          .players.map((p) => UI.playerLink(p))
-          .join(
-            " + ",
-          )}${progressionBadge(displayStatus(row))}</td><td>${meter(row.title, row.status === "eliminated" || row.status === "champion")}</td>${projection.qualification_label ? `<td>${meter(c.kind === "knockout" ? row.next_round : row.qualification, c.kind === "knockout" ? row.status === "eliminated" : row.status !== "contending")}</td>` : ""}</tr>`,
+        `<tr data-progress="${displayStatus(row).status}"><td>${UI.entrantLinks(entries.get(row.entry))}${progressionBadge(displayStatus(row))}</td><td>${meter(row.title, row.status === "eliminated" || row.status === "champion")}</td>${projection.qualification_label ? `<td>${meter(c.kind === "knockout" ? row.next_round : row.qualification, c.kind === "knockout" ? row.status === "eliminated" : row.status !== "contending")}</td>` : ""}</tr>`,
     )
     .join(
       "",

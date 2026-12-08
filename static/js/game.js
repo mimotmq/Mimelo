@@ -997,8 +997,8 @@ APP.run(async () => {
         if (body.sides.flat().some((x) => !x))
           throw new Error("Choose all participants.");
         if (editing) {
-          if (aggregate) body.edit = editing.id;
-          else delete body.fixture;
+          if (aggregate || g.kind === "fc") body.edit = editing.id;
+          if (!aggregate) delete body.fixture;
         }
         const result = await APP.api(`games/${APP.slug}/preview`, body);
         if (version !== projectionVersion) return;

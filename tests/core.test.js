@@ -200,6 +200,44 @@ test("match and tournament recaps require viewing access and leave results intac
   await call(admin, "PATCH", tournament + "/recap", { url: "" });
   assert.equal((await call(a, "GET", tournament)).recap_video_id, null);
 });
+test("EA FC team removal scopes the batch and preserves historical matches", async (t) => {
+  const { call, users } = await harness(t);
+  const [admin, a, b] = users;
+  const catalog = "/api/teams/eafc27";
+  const removal = catalog + "/removal";
+  for (const [code, name, gender] of [
+    ["ALG", "Algeria", "Men"], ["CAN", "Canada", "men"],
+    ["CANW", "Canada Women", "women"], ["UT", "Ultimate Team", "men"],
+  ]) await call(admin, "POST", catalog, { code, name, gender, overall: 80 });
+  const teamIds = Object.fromEntries((await call(null, "GET", catalog)).rows.map(({ code, id }) => [code, id]));
+  const matchPath = "/api/games/eafc27/matches";
+  const input = { sides: [[a.player_id], [b.player_id]],
+    score: { a: 2, b: 1, teamA: teamIds.ALG, teamB: teamIds.UT } };
+  const match = await call(a, "POST", matchPath, input);
+  const preview = { codes: ["ALG", "CAN", "CANW", "missing", "ALG"], gender: "men" };
+  await call(a, "POST", removal + "/preview", preview, 403);
+  const result = await call(admin, "POST", removal + "/preview", preview);
+  const csv = '\ufeffcode,name,gender\r\nALG,"Algeria, Men",Men\r\nCAN,Canada,Men\r\n';
+  assert.deepEqual((await call(admin, "POST", removal + "/preview", { csv, gender: "men" })).teams, result.teams);
+  await call(admin, "POST", removal + "/preview", { csv, gender: "women" }, 400);
+  assert.deepEqual(result.teams.map(({ code }) => code), ["ALG", "CAN"]);
+  assert.deepEqual(result.missing, ["CANW", "missing"]);
+  const archive = { ids: result.teams.map(({ id }) => id), gender: "men", archived: true };
+  await call(a, "PATCH", removal, archive, 403);
+  await call(admin, "PATCH", removal, { ...archive, ids: [...archive.ids, teamIds.CANW] }, 409);
+  assert.equal((await call(null, "GET", catalog)).total, 4);
+  assert.deepEqual(await call(admin, "PATCH", removal, archive), { changed: 2 });
+  assert.deepEqual((await call(null, "GET", catalog)).rows.map(({ code }) => code), ["CANW", "UT"]);
+  await call(null, "GET", catalog + "?archived=1", undefined, 401);
+  assert.equal((await call(admin, "GET", catalog + "?archived=1")).total, 2);
+  assert.equal((await call(null, "GET", `/api/matches/${match.id}`)).teams[0].name, "Algeria");
+  await call(a, "POST", matchPath, input, 400);
+  await call(a, "POST", "/api/games/eafc27/preview", { ...input, edit: match.id });
+  await call(a, "PATCH", `/api/matches/${match.id}`, { revision: 1, score: { ...input.score, a: 3 } });
+  await call(admin, "PATCH", removal, { ...archive, ids: [teamIds.ALG], archived: false });
+  await call(a, "POST", matchPath, input);
+});
+
 test("EA FC shootouts count as draws in Elo, records, and league standings", async (t) => {
   const { call, users } = await harness(t);
   const [admin, a, b] = users;
