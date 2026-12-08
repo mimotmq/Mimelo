@@ -317,7 +317,7 @@
                     <input type="hidden" id="r-club2" value="LIV">
                   </div>
                 </div>
-                <p class="hint">Teams are chosen per match. Pick a side, then choose Men or Women, filter by nation or league, and search by club name. Each player starts with the team they used last.</p>
+                <p class="hint">Open either team to choose clubs for both players.</p>
                 <div class="fc-score-entry">
                   <div class="fc-score-inputs">
                     <div class="form-grid">
@@ -603,37 +603,13 @@
 
 <dialog class="dialog team-dialog" id="team-dialog" aria-labelledby="team-dialog-title">
   <div class="dialog-head">
-    <div><h2 id="team-dialog-title">Choose team</h2><p class="sub" id="team-picker-sub">For this match only</p></div>
+    <h2 id="team-dialog-title">Select teams</h2>
     <button class="dialog-close" type="button" data-close aria-label="Close"><span data-icon="close" data-size="18"></span></button>
   </div>
-  <div class="dialog-body">
-    <div class="team-picker-toolbar">
-      <div class="segmented" role="group" aria-label="Team category" id="team-gender">
-        <button type="button" data-gender="men" aria-pressed="true">Men</button>
-        <button type="button" data-gender="women" aria-pressed="false">Women</button>
-      </div>
-      <div class="search-field">
-        <span data-icon="search" data-size="18"></span>
-        <input class="input" type="search" id="team-search" placeholder="Search club by name" aria-label="Search clubs" data-dialog-focus>
-      </div>
-    </div>
-    <div class="team-picker-filters">
-      <div class="field">
-        <label for="team-nation">Nation</label>
-        <select class="select" id="team-nation"></select>
-      </div>
-      <div class="field">
-        <label for="team-league">League</label>
-        <select class="select" id="team-league"></select>
-      </div>
-    </div>
-    <div class="team-quick" id="team-quick"></div>
-    <div class="team-results-head"><span id="team-count">0 teams</span><span>Sorted A–Z</span></div>
-    <div class="team-results" id="team-results"></div>
-  </div>
+  <div class="dialog-body" id="team-selector"></div>
   <div class="dialog-foot">
     <button class="btn btn-ghost" type="button" data-close>Cancel</button>
-    <button class="btn btn-primary" type="button" id="team-apply" disabled><span data-icon="check" data-size="18"></span> Use team</button>
+    <button class="btn btn-primary" type="button" id="team-apply" disabled>Use these teams</button>
   </div>
 </dialog>
 

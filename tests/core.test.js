@@ -228,6 +228,7 @@ test("EA FC team removal scopes the batch and preserves historical matches", asy
   assert.equal((await call(null, "GET", catalog)).total, 4);
   assert.deepEqual(await call(admin, "PATCH", removal, archive), { changed: 2 });
   assert.deepEqual((await call(null, "GET", catalog)).rows.map(({ code }) => code), ["CANW", "UT"]);
+  assert.deepEqual((await call(null, "GET", catalog + "/selection")).map(({ code }) => code), ["CANW", "UT"]);
   await call(null, "GET", catalog + "?archived=1", undefined, 401);
   assert.equal((await call(admin, "GET", catalog + "?archived=1")).total, 2);
   assert.equal((await call(null, "GET", `/api/matches/${match.id}`)).teams[0].name, "Algeria");

@@ -1,6 +1,8 @@
-.team-option, .team-picker-btn { position: relative; isolation: isolate; overflow: hidden; }
-.team-option::before, .team-picker-btn::before { content: ""; position: absolute; inset: 0; z-index: 0; background: var(--team-flag, none) center / cover no-repeat; opacity: .22; filter: grayscale(.55); pointer-events: none; }
-.team-option > *, .team-picker-btn > * { position: relative; z-index: 1; }
+@import url("./fc-team-selector.css");
+
+.team-picker-btn { position: relative; isolation: isolate; overflow: hidden; }
+.team-picker-btn::before { content: ""; position: absolute; inset: 0; z-index: 0; background: var(--team-flag, none) center / cover no-repeat; opacity: .22; filter: grayscale(.55); pointer-events: none; }
+.team-picker-btn > * { position: relative; z-index: 1; }
 .team-picker-mark { display: grid; place-items: center; width: 34px; height: 34px; flex: none; }
 .team-picker-mark .catalog-stock-icon { width: 34px; height: 34px; object-fit: contain; }
 .team-picker-mark .catalog-image-fallback { font-size: .62rem; }

@@ -524,6 +524,8 @@ APP.run(async () => {
     const aggregate =
       !setsGame && !!(fixed?.f?.aggregate || editing?.score.legScores);
     let footballScore;
+    const teamSetters = [];
+    let openingTeams = false;
     const countryCodes = new Map();
     if (!setsGame) {
       try {
@@ -535,9 +537,9 @@ APP.run(async () => {
     }
     const teamFlag = (team) => {
       if (!team) return "";
-      if (/rest\s+of\s+(the\s+)?world/i.test(`${team.league} ${team.nation}`))
+      if (/rest\s+of\s+(the\s+)?world/i.test(`${team.league || ""} ${team.nation}`))
         return "assets/flags/rest-of-world.svg";
-      if (/international|national teams?/i.test(`${team.league} ${team.nation}`))
+      if (/international|national teams?/i.test(`${team.league || ""} ${team.nation}`))
         return "assets/flags/international.svg";
       const nation = (team.nation || "").trim().toLowerCase();
       const code = ({ england: "england", scotland: "scotland", "united states": "us", "south korea": "kr" })[nation] || countryCodes.get(nation);
@@ -846,6 +848,10 @@ APP.run(async () => {
             : null;
         setTeam(selected ? APP.teams.get(selected) : await lastTeam());
         let teamRequest = 0;
+        teamSetters.push((team) => {
+          teamRequest++;
+          setTeam(team);
+        });
         el.onchange = async () => {
           const request = ++teamRequest;
           try {
@@ -1121,103 +1127,30 @@ APP.run(async () => {
       }
     };
     async function teamPicker(side) {
-      const d = $("#team-dialog");
-      let selected = APP.teams.get(Number($("#r-club" + side).value)) || null,
-        offset = 0,
-        gender = selected?.gender.toLowerCase() || "men",
-        nation = "",
-        league = "",
-        request = 0;
-      const result = $("#team-results");
-      $("#team-search").value = "";
-      $("#team-apply").disabled = !selected;
-      const syncGender = () =>
-        $$("[data-gender]", d).forEach((b) =>
-          b.setAttribute("aria-pressed", b.dataset.gender === gender),
-        );
-      syncGender();
-      async function load() {
-        const currentRequest = ++request;
-        const r = await APP.api(
-          `teams/${APP.slug}?q=${encodeURIComponent($("#team-search")?.value || "")}&limit=50&offset=${offset}&gender=${encodeURIComponent(gender)}&nation=${encodeURIComponent(nation)}&league=${encodeURIComponent(league)}`,
-        );
-        if (currentRequest !== request) return;
-        r.rows.forEach((t) => APP.teams.set(t.id, t));
-        result.innerHTML =
-          r.rows
-            .map(
-              (t) =>
-                `<button class="team-option" type="button" data-team="${t.id}" aria-pressed="${selected?.id === t.id}" style="--team-flag: ${esc(teamFlagStyle(t))}" title="${esc([t.name, t.league, t.nation, `${t.overall ?? "Missing"} overall`].filter(Boolean).join(" · "))}"><span class="team-picker-mark">${UI.catalogVisual(t)}</span><span class="team-option-copy"><b>${esc(t.name)}</b>${t.league ? `<span>${esc(t.league)}</span>` : ""}<span>${esc([t.nation, `${t.overall ?? "Missing"} overall`].filter(Boolean).join(" · "))}</span></span></button>`,
-            )
-            .join("") ||
-          '<div class="team-empty">No matching teams. Try another search or filter.</div>';
-        result.scrollTop = 0;
-        text("#team-count", `${r.total} teams`);
-        for (const [id, key, val] of [
-          ["#team-nation", "nation", nation],
-          ["#team-league", "league", league],
-        ])
-          $(id).innerHTML =
-            '<option value="">All</option>' +
-            r.filters[key]
-              .map(
-                (v) =>
-                  `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`,
-              )
-              .join("");
-        $$("[data-team]", result).forEach(
-          (b) =>
-            (b.onclick = () => {
-              selected = APP.teams.get(Number(b.dataset.team));
-              $$("[data-team]", result).forEach((x) =>
-                x.setAttribute("aria-pressed", x === b),
-              );
-              $("#team-apply").disabled = false;
-            }),
-        );
-        UI.pager($(".dialog-body", d), r, async (o) => {
-          offset = o;
-          await load();
+      const dialog = $("#team-dialog");
+      if (openingTeams || dialog.open) return;
+      openingTeams = true;
+      try {
+        const [{ showTeamSelector }, catalog] = await Promise.all([
+          import("./fc-team-selector.js"),
+          APP.api(`teams/${APP.slug}/selection`),
+        ]);
+        const sides = [1, 2].map((number) => ({
+          player: APP.players.get(Number($("#r-p" + number).value))?.name,
+          team: APP.teams.get(Number($("#r-club" + number).value)),
+        }));
+        showTeamSelector(dialog, {
+          catalog, sides, focusSide: side - 1, flagFor: teamFlag,
+          apply: (teams) => {
+            teams.forEach((team, index) => teamSetters[index](team));
+            preview();
+          },
         });
+      } catch (error) {
+        UI.toast(error.message);
+      } finally {
+        openingTeams = false;
       }
-      if ($("#team-search"))
-        $("#team-search").oninput = () => {
-          offset = 0;
-          load().catch((e) => UI.toast(e.message));
-        };
-      $("#team-nation").onchange = (e) => {
-        nation = e.target.value;
-        offset = 0;
-        load().catch((e) => UI.toast(e.message));
-      };
-      $("#team-league").onchange = (e) => {
-        league = e.target.value;
-        offset = 0;
-        load().catch((e) => UI.toast(e.message));
-      };
-      $$("[data-gender]", d).forEach(
-        (b) =>
-          (b.onclick = () => {
-            gender = b.dataset.gender;
-            syncGender();
-            offset = 0;
-            load().catch((e) => UI.toast(e.message));
-          }),
-      );
-      $("#team-apply").onclick = () => {
-        if (!selected) return;
-        $("#r-club" + side).value = selected.id;
-        text("#team-btn" + side + "-name", selected.name);
-        text(
-          "#team-btn" + side + "-meta",
-          `${selected.league} · ${selected.overall ?? "Missing"} overall`,
-        );
-        paintTeam($("#team-btn" + side), selected);
-        d.close();
-        preview();
-      };
-      await load();
-      d.showModal();
     }
   }
 });

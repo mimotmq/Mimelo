@@ -395,62 +395,47 @@ test("public browsing, optional-email invited signup and all sport recording for
     await page.locator("#r-p2-search").getAttribute("aria-expanded"),
     "false",
   );
-  for (const side of [1, 2]) {
-    await page.locator("#team-btn" + side).click();
-    // Opening fetches the catalog before showing the dialog.
-    await page.locator("#team-dialog").waitFor({ state: "visible" });
-    assert.equal(await page.locator("#team-results [data-team]").count(), 2);
-    const flag = await page.locator("#team-results [data-team]").first().evaluate((el) => ({ image: getComputedStyle(el, "::before").backgroundImage, opacity: Number(getComputedStyle(el, "::before").opacity) }));
-    assert.match(flag.image, /flags\/england\.svg/);
-    assert(flag.opacity > 0 && flag.opacity < 0.4);
-    assert.equal(
-      await page
-        .locator("#team-results [data-team]")
-        .first()
-        .evaluate((el) => getComputedStyle(el).display),
-      "flex",
-      "Team cards use the designed layout",
-    );
-    await page
-      .locator("#team-results [data-team]")
-      .nth(side - 1)
-      .click();
-    assert.equal(
-      await page.locator('#team-results [aria-pressed="true"]').count(),
-      1,
-    );
-    await page.locator("#team-apply").click();
-  }
+  const selector = page.getByRole("dialog", { name: "Select teams" });
+  const home = selector.getByRole("region", { name: "Home team" });
+  const away = selector.getByRole("region", { name: "Away team" });
+  const applyTeams = selector.getByRole("button", { name: "Use these teams" });
   await page.locator("#team-btn1").click();
-  await page.locator("#team-dialog").waitFor({ state: "visible" });
-  assert.match(
-    await page.locator('#team-results [aria-pressed="true"]').innerText(),
-    /Alpha Club/,
-  );
-  await page.locator('#team-gender [data-gender="women"]').click();
-  await page.waitForFunction(() =>
-    document
-      .querySelector("#team-results")
-      .textContent.includes("Women's Club"),
-  );
-  assert.equal(
-    await page
-      .locator('#team-gender [data-gender="women"]')
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  assert.equal(await page.locator("#team-results [data-team]").count(), 1);
-  await page.locator("#team-search").fill("no such club");
-  await page.locator("#team-results .team-empty").waitFor();
-  await page.locator("#team-dialog .dialog-close").click();
-  await page.locator("#team-btn1").click();
-  await page.locator("#team-dialog").waitFor({ state: "visible" });
-  assert.equal(await page.locator("#team-search").inputValue(), "");
-  assert.match(
-    await page.locator('#team-results [aria-pressed="true"]').innerText(),
-    /Alpha Club/,
-  );
-  await page.locator("#team-dialog .dialog-close").click();
+  await selector.waitFor({ state: "visible" });
+  assert.match(await home.locator("header").innerText(), /Browser Player 0/);
+  assert.match(await away.locator("header").innerText(), /Browser Player 1/);
+  await home.getByLabel("Country").selectOption("England");
+  await home.getByRole("heading", { name: "Alpha Club" }).waitFor();
+  assert.match(await home.locator(".fc-team-country-flag").getAttribute("src"), /flags\/england\.svg/);
+  await home.getByRole("img", { name: "5 out of 5 stars" }).waitFor();
+  assert.equal(await home.locator("[data-overall]").textContent(), "85");
+  await away.getByRole("button", { name: "Next away club" }).click();
+  await away.getByRole("heading", { name: "Beta Club" }).waitFor();
+  await home.getByRole("heading", { name: "Alpha Club" }).waitFor();
+  assert.equal(await selector.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), true);
+  await page.screenshot({ path: "artifacts/fc-team-selector-mobile.png", fullPage: true });
+  await applyTeams.click();
+  assert.match(await page.locator("#team-btn1").innerText(), /Alpha Club/);
+  assert.match(await page.locator("#team-btn2").innerText(), /Beta Club/);
+
+  await page.locator("#team-btn2").click();
+  await selector.waitFor({ state: "visible" });
+  await away.getByRole("heading", { name: "Beta Club" }).waitFor();
+  await away.getByLabel("Category").selectOption("women");
+  await away.getByRole("heading", { name: "Women's Club" }).waitFor();
+  await away.getByRole("img", { name: "4.5 out of 5 stars" }).waitFor();
+  await away.getByText("Find a team", { exact: true }).click();
+  const search = away.getByRole("searchbox", { name: "Search away teams by name or code" });
+  await search.fill("no such club");
+  await away.getByText("No matching teams.").waitFor();
+  await search.fill("WOM");
+  await away.getByRole("button", { name: "Women's Club", exact: true }).click();
+  await home.getByRole("heading", { name: "Alpha Club" }).waitFor();
+  await selector.getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#team-btn2").click();
+  await away.getByRole("heading", { name: "Beta Club" }).waitFor();
+  await away.getByText("Find a team", { exact: true }).click();
+  assert.equal(await search.inputValue(), "");
+  await selector.getByRole("button", { name: "Close" }).click();
   await page.locator("#r-s1").fill("6");
   await page.locator("#r-s2").fill("1");
   assert.equal(

@@ -814,6 +814,14 @@ export async function createApp(options = {}) {
       return { id, ...issueLink(db, "claim", id, u) };
     });
   });
+  app.get("/api/teams/:game/selection", async (req) => {
+    const slug = req.params.game;
+    assert(game(slug).kind === "fc", "Team catalogs are for EA FC.");
+    return db.prepare(`SELECT t.id,t.code,t.name,t.overall,t.nation,t.league,t.gender,b.image
+      FROM teams t LEFT JOIN team_badge_links l ON l.code=t.code AND l.gender=t.gender
+      LEFT JOIN team_badges b ON b.id=l.badge_id
+      WHERE t.game=? AND t.archived=0 ORDER BY t.name COLLATE NOCASE,t.id`).all(slug);
+  });
   app.get("/api/teams/:game/:id", async (req) => {
     const t = db
       .prepare("SELECT * FROM teams WHERE game=? AND id=?")
