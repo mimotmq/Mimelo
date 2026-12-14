@@ -44,6 +44,7 @@ import {
   page,
   audit,
   notify,
+  supportsDoubles,
 } from "./db.js";
 import {
   token,
@@ -713,7 +714,7 @@ export async function createApp(options = {}) {
       history,
       teams: [],
       ...details,
-      ...(["tennis", "pickleball"].includes(g.kind) && format === "doubles"
+      ...(["tennis", "pickleball", "fc"].includes(g.kind) && format === "doubles"
         ? { partners: doublesPartners(db, id, g.slug).map((p) => playerFor(req.user, p)) }
         : {}),
       ...ratingProgress(db, g.slug, format, id),
@@ -1074,8 +1075,7 @@ export async function createApp(options = {}) {
       format = b.format || "singles";
     assert(
       ["singles", "doubles"].includes(format) &&
-        (format === "singles" ||
-          ["tennis", "smash", "pickleball"].includes(g.kind)),
+        (format === "singles" || supportsDoubles(g.kind)),
       "Unsupported match format.",
     );
     assert(
@@ -1283,8 +1283,7 @@ export async function createApp(options = {}) {
           "Invalid competition settings.",
         );
         assert(
-          format === "singles" ||
-            ["tennis", "smash", "pickleball"].includes(game(c.game).kind),
+          format === "singles" || supportsDoubles(game(c.game).kind),
           "Doubles is not available for this game.",
         );
         assert(
@@ -2535,6 +2534,9 @@ export async function createApp(options = {}) {
     audit(db, user, "player.photo", id, { removed: true });
     return { photo: null };
   });
+  app.post("/api/me/invite-links", async (req) =>
+    tx(() => issueLink(db, "invite", 0, participant(req))),
+  );
   app.post("/api/admin/links", async (req) =>
     tx(() => {
       const user = signed(req);

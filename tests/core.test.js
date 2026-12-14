@@ -298,6 +298,46 @@ test("EA FC shootouts count as draws in Elo, records, and league standings", asy
   assert.deepEqual(context.h2h, { meetings: 1, a: 0, draws: 1, b: 0 });
   assert.deepEqual(context.sides.map(({ form }) => form.map(({ result }) => result)), [["D"], ["D"]]);
 });
+test("EA FC doubles: 2v2 friendlies with shared clubs and doubles competitions", async (t) => {
+  const { call, users, db } = await harness(t);
+  const [admin, a, b, c, d] = users;
+  for (const [code, overall] of [["H", 85], ["A", 80]])
+    await call(admin, "POST", "/api/teams/eafc27", { code, name: "Club " + code, overall });
+  const teams = (await call(null, "GET", "/api/teams/eafc27")).rows;
+  const [home, away] = ["H", "A"].map((code) => teams.find((t) => t.code === code).id);
+  const score = { a: 3, b: 1, teamA: home, teamB: away };
+  await call(a, "POST", "/api/games/eafc27/matches", {
+    format: "doubles", sides: [[a.player_id], [c.player_id]], score,
+  }, 400);
+  const m = await call(a, "POST", "/api/games/eafc27/matches", {
+    format: "doubles",
+    sides: [[a.player_id, b.player_id], [c.player_id, d.player_id]],
+    score,
+  });
+  assert.equal(m.format, "doubles");
+  await call(c, "POST", `/api/matches/${m.id}/accept`, { revision: 1 });
+  const rated = await call(admin, "POST", `/api/matches/${m.id}/elo`, { revision: 1 });
+  assert.equal(rated.ledger.length, 4);
+  assert(rated.ledger.find((x) => x.player_id === a.player_id).delta > 0);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) n FROM ratings WHERE game='eafc27' AND format='doubles'").get().n, 4);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) n FROM ratings WHERE game='eafc27' AND format='singles'").get().n, 0);
+  const book = await call(null, "GET", `/api/players/${a.player_id}/record?game=eafc27&format=doubles`);
+  assert.equal(book.goals_for, 3);
+  assert.deepEqual(book.partners.map((p) => p.id), [b.player_id]);
+
+  const league = await call(admin, "POST", "/api/competitions", {
+    game: "eafc27", name: "2v2 league", kind: "league", format: "doubles",
+    entries: [[a.player_id, b.player_id], [c.player_id, d.player_id]], settings: {},
+  });
+  const draw = await call(admin, "POST", `/api/competitions/${league.id}/draw`, {});
+  const fixtureMatch = await call(admin, "POST", "/api/games/eafc27/matches", {
+    fixture: draw.fixtures[0].id, score: { a: 0, b: 2, teamA: home, teamB: away },
+  });
+  assert.equal(fixtureMatch.format, "doubles");
+  assert.equal(fixtureMatch.participants.length, 4);
+});
 test("doubles one representative each, organizer acceptance, forfeits and dependency lock", async (t) => {
   const { call, users, db } = await harness(t);
   const [admin, a, b, c, d] = users;
@@ -1281,4 +1321,21 @@ test("game overview distinguishes recent play, updates and personal visits", asy
   assert.deepEqual((await recent(player))[0].labels, ["Last played", "Last viewed"]);
   assert(!(await recent(admin)).some(c => c.labels.includes("Last viewed")));
   assert.deepEqual((await recent(null)).map(c => c.id), [updated.id, viewed.id, played.id]);
+});
+test("approved players can create single-use signup links", async (t) => {
+  const { call, users, app } = await harness(t);
+  const [, a] = users;
+  const { url } = await call(a, "POST", "/api/me/invite-links", {});
+  const invite = new URL(url, "http://test").searchParams.get("invite");
+  assert(invite);
+  const signup = await app.inject({
+    method: "POST",
+    url: "/api/signup",
+    headers: { "x-mimelo-request": "1" },
+    payload: { name: "Invited", handle: "invited1", password: "TestPassword!", invite },
+  });
+  assert.equal(signup.statusCode, 200, signup.body);
+  assert.equal(signup.json().user.approved, false);
+  for (let i = 0; i < 10; i++) await call(a, "POST", "/api/me/invite-links", {});
+  await call(a, "POST", "/api/me/invite-links", {}, 429);
 });

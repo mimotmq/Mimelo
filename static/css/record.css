@@ -494,3 +494,5 @@ dialog.smash-stage-dialog {
     font-size: 0.62rem;
   }
 }
+
+.fc-partner { margin-top: .6rem; display: grid; gap: .35rem; }

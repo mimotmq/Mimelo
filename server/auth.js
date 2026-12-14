@@ -111,8 +111,23 @@ export function register(db, body, hashed, playerId = null, siteAdmin = false) {
 }
 export function issueLink(db, kind, target, user) {
   assert(["claim", "reset", "invite"].includes(kind), "Invalid link type.");
-  if (kind === "invite")
-    assert(user.site_admin, "Only site admins issue signup links.", 403);
+  if (kind === "invite") {
+    assert(
+      user.site_admin || user.approved,
+      "Your account needs site admin approval before you can invite players.",
+      403,
+    );
+    if (!user.site_admin)
+      assert(
+        db
+          .prepare(
+            "SELECT COUNT(*) n FROM links WHERE kind='invite' AND issuer=? AND used=0 AND expires>?",
+          )
+          .get(user.id, Date.now()).n < 10,
+        "You have 10 unused signup links. Wait for them to be used or to expire.",
+        429,
+      );
+  }
   else if (kind === "reset")
     assert(
       user.site_admin,

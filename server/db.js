@@ -8,6 +8,8 @@ export const games = [
   ["smash", "Super Smash Bros.", "smash", "smash-logo.png"],
   ["pickleball", "Pickleball", "pickleball", "pickleball.svg"],
 ];
+export const DOUBLES_KINDS = ["tennis", "smash", "pickleball", "fc"];
+export const supportsDoubles = (kind) => DOUBLES_KINDS.includes(kind);
 export const weights = {
   friendly: 0.8,
   league: 1,

@@ -41,7 +41,7 @@ export function fixtureScoreText(f) {
         ? `${f.a_score}–${f.b_score} · Forfeit`
         : "Forfeit"
       : f.match_id
-        ? `${s?.pens ? `${f.a_score} (${s.pens[0]})–${f.b_score} (${s.pens[1]})` : `${f.a_score}–${f.b_score}${s?.aet ? " a.e.t." : ""}`}${s?.legScores ? " agg." : ""}`
+        ? `${s?.pens ? `${f.a_score} (${s.pens[0]})–(${s.pens[1]}) ${f.b_score}` : `${f.a_score}–${f.b_score}${s?.aet ? " a.e.t." : ""}`}${s?.legScores ? " agg." : ""}`
         : f.status === "bye"
           ? "Bye"
           : "—";

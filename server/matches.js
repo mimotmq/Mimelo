@@ -7,7 +7,7 @@ import {
   isAggregateFixture,
 } from "./competitions.js";
 import { lockBracketPredictions } from "./bracket-predictions.js";
-import { admin, assert, json, audit, notify, integer } from "./db.js";
+import { admin, assert, json, audit, notify, integer, supportsDoubles } from "./db.js";
 import { validateScore, eloDelta, ratingK } from "./scoring.js";
 import { getCompetition, locked, progress, entries } from "./competitions.js";
 import { organizer } from "./db.js";
@@ -392,8 +392,7 @@ function prepare(db, game, body, user, correction = null) {
     format = body.format || "singles";
   assert(
     ["singles", "doubles"].includes(format) &&
-      (!(format === "doubles") ||
-        ["tennis", "smash", "pickleball"].includes(g.kind)),
+      (format !== "doubles" || supportsDoubles(g.kind)),
     "Unsupported match format.",
   );
   if (body.fixture) {

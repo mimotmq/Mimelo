@@ -270,5 +270,40 @@ APP.run(async () => {
     (me.site_admin || me.admin_of.length
       ? '<a class="link-arrow" href="admin.html">Open admin</a>'
       : "");
+  if (me.approved) {
+    const invite = document.createElement("div");
+    invite.className = "notice-card";
+    invite.innerHTML =
+      "<h3>Invite a player</h3><p>Create a private signup link to share with a friend. Each link works once and expires after 7 days. A site admin still approves new accounts.</p>" +
+      button("Create signup link", "invite");
+    notes[0].after(invite);
+    $("[data-action=invite]", invite).onclick = async (event) => {
+      const control = event.currentTarget;
+      control.disabled = true;
+      try {
+        const { url } = await APP.api("me/invite-links", {});
+        const link = location.origin + url;
+        const d = UI.dialog(
+          "Signup link",
+          field("Copy this link", "invite-link", link, "text", "readonly") +
+            "<p>Share it directly with the person you are inviting. It expires and can only be used once.</p>" +
+            button("Copy link", "copy"),
+        );
+        $("[data-action=copy]", d).onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            toast("Copied.");
+          } catch {
+            $("input", d).select();
+            toast("Select and copy the link.");
+          }
+        };
+      } catch (x) {
+        toast(x.message);
+      } finally {
+        control.disabled = false;
+      }
+    };
+  }
   notes[1].innerHTML = `<h3>${APP.games.length} independent game books</h3><p>Your identity is shared. Every game keeps its own ratings and results, with separate singles and doubles records.</p>`;
 });

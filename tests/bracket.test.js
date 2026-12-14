@@ -175,7 +175,7 @@ test("competition fixtures include current photos, club crests, and exact extra-
   assert.ok(spectator.entries.flatMap((entry) => entry.players).every((p) => p.photo === null));
   assert.equal((await h.app.inject(result.teams[0].image)).statusCode, 200);
   assert.equal(result.teams[1].code, "RMA");
-  assert.equal(fixtureScoreText(result), "2 (5)–2 (4)");
+  assert.equal(fixtureScoreText(result), "2 (5)–(4) 2");
   assert(
     after.fixtures
       .filter((f) => !f.match_id)

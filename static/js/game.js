@@ -14,7 +14,7 @@ APP.run(async () => {
     "review",
   ];
   if (!valid.includes(view)) view = "overview";
-  const hasDoubles = ["tennis", "smash", "pickleball"].includes(g.kind);
+  const hasDoubles = UI.hasDoubles(g.kind);
   if (hasDoubles) {
     text("#tab-elo", "Singles");
     text("#panel-elo h2", "Singles Elo ratings");
@@ -811,6 +811,56 @@ APP.run(async () => {
           ...(penalties && { pens: scorePair("#r-pen1", "#r-pen2") }),
         };
       };
+      $("#r-comp")
+        .closest(".field")
+        .insertAdjacentHTML(
+          "afterend",
+          select(
+            "Format",
+            "record-format",
+            [
+              ["singles", "Singles (1v1)"],
+              ["doubles", "Doubles (2v2)"],
+            ],
+            recordFormat,
+          ),
+        );
+      const formatField = $("#field-record-format");
+      if (fixed || editing) formatField.disabled = true;
+      const partnerFields = [1, 2].map((n) => {
+        const wrap = document.createElement("div");
+        wrap.className = "fc-partner";
+        wrap.innerHTML = `<label for="r-p${n}b">Partner</label><select class="select" id="r-p${n}b"></select>`;
+        $("#r-p" + n).closest(".field").append(wrap);
+        return wrap;
+      });
+      const labelFc = () => {
+        const doubles = recordFormat === "doubles";
+        partnerFields.forEach((wrap) => (wrap.hidden = !doubles));
+        [1, 2].forEach((n) => {
+          const word = n === 1 ? "one" : "two";
+          text(
+            `label[for="r-p${n}-search"],label[for="r-p${n}"]`,
+            doubles ? `Side ${word} · player 1` : `Player ${word}`,
+          );
+          if (!aggregate)
+            text(
+              `label[for="r-s${n}"]`,
+              doubles ? `Side ${word} score` : `Player ${word} score`,
+            );
+        });
+      };
+      for (let side = 0; side < 2; side++) {
+        const partner = $(`#r-p${side + 1}b`);
+        await UI.picker(partner, { value: savedSides?.[side][1] || null });
+        if (savedSides) partner.disabled = true;
+      }
+      labelFc();
+      formatField.onchange = (e) => {
+        recordFormat = e.target.value;
+        labelFc();
+        preview();
+      };
       for (let side = 0; side < 2; side++) {
         const el = $("#r-p" + (side + 1));
         await UI.picker(el, {
@@ -920,7 +970,13 @@ APP.run(async () => {
     const sides = () =>
       [0, 1].map((s) =>
         Array.from({ length: recordFormat === "doubles" ? 2 : 1 }, (_, i) =>
-          Number($(setsGame ? `#field-p${s}${i}` : "#r-p" + (s + 1)).value),
+          Number(
+            $(
+              setsGame
+                ? `#field-p${s}${i}`
+                : "#r-p" + (s + 1) + (i ? "b" : ""),
+            ).value,
+          ),
         ),
       );
     function read() {
@@ -1135,12 +1191,16 @@ APP.run(async () => {
           import("./fc-team-selector.js"),
           APP.api(`teams/${APP.slug}/selection`),
         ]);
-        const sides = [1, 2].map((number) => ({
-          player: APP.players.get(Number($("#r-p" + number).value))?.name,
+        const chosen = savedSides || sides();
+        const pickerSides = [1, 2].map((number) => ({
+          player: chosen[number - 1]
+            .map((id) => APP.players.get(id)?.name)
+            .filter(Boolean)
+            .join(" + "),
           team: APP.teams.get(Number($("#r-club" + number).value)),
         }));
         showTeamSelector(dialog, {
-          catalog, sides, focusSide: side - 1, flagFor: teamFlag,
+          catalog, sides: pickerSides, focusSide: side - 1, flagFor: teamFlag,
           apply: (teams) => {
             teams.forEach((team, index) => teamSetters[index](team));
             preview();

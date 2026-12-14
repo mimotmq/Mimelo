@@ -784,7 +784,7 @@
     }
     if (options.overview) return detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : "";
     const score = s.pens
-      ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small> - ${m.b_score} <small>(${s.pens[1]})</small>${redCards(s.redCards?.[1])}</span>`
+      ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small>-<small>(${s.pens[1]})</small> ${m.b_score}${redCards(s.redCards?.[1])}</span>`
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
     const player = (n) => sideWithPhotos(n, false);
     return `<div class="match-summary fc-scoreline${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
@@ -1118,6 +1118,7 @@
   }
 
   window.UI = {
+    hasDoubles: (kind) => ["tennis", "smash", "pickleball", "fc"].includes(kind),
     $,
     $$,
     esc,

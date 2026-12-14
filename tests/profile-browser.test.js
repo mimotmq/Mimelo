@@ -272,7 +272,7 @@ test("global profiles show real game records, nationalities use flags, and admin
   await visit("/game.html?game=eafc27&view=rankings");
   assert.match(await page.locator("#elo-body").innerText(), /Jordan Smith/);
   assert.doesNotMatch(await page.locator("#elo-body").innerText(), /\bUVA\b/);
-  await page.getByRole("tab", { name: "Elo ratings" }).press("End");
+  await page.getByRole("tab", { name: "Singles" }).press("End");
   assert.equal(await page.locator("#panel-league").isVisible(), true);
   assert.equal(await page.locator("#ranking-filters").isVisible(), false);
   await page.getByRole("tab", { name: "League table" }).press("Home");

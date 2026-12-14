@@ -20,7 +20,7 @@ APP.run(async () => {
     select(
       "Match format",
       "competition-format",
-      ["tennis", "smash", "pickleball"].includes(APP.game.kind)
+      UI.hasDoubles(APP.game.kind)
         ? [
             ["singles", "Singles"],
             ["doubles", "Doubles"],
