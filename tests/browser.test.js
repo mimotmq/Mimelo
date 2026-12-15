@@ -486,9 +486,13 @@ test("public browsing, optional-email invited signup and all sport recording for
     "Browser Player 0",
     "Browser Player 1",
   ]);
-  assert.deepEqual(await scoreline.locator(".match-overview-club").allTextContents(), [
+  assert.deepEqual(await scoreline.locator(".match-overview-club-name").allTextContents(), [
     "Alpha Club",
     "Beta Club",
+  ]);
+  assert.deepEqual(await scoreline.locator(".match-overview-overall").allTextContents(), [
+    "85 OVR",
+    "87 OVR",
   ]);
   const scoreBox = await scoreline.locator(".score").boundingBox();
   const lineBox = await scoreline.boundingBox();

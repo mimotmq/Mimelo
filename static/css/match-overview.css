@@ -337,10 +337,19 @@ dialog.dialog.match-overview-dialog {
   height: auto;
 }
 .match-overview-club {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   overflow-wrap: anywhere;
   font-size: .78rem;
   color: var(--muted);
 }
+.match-overview-overall b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.match-overview-overall[data-missing] { color: var(--danger); }
 .match-before-elo {
   font-size: clamp(.7rem, 1.4vw, .85rem);
   color: var(--muted);

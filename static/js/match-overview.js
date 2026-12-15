@@ -33,13 +33,19 @@ export function renderMatchOverview(
       '<span class="match-pose-silhouette"></span>');
     return `<div class="match-overview-poses" data-side="${side}" data-format="${match.format}"${pair ? " data-pair" : ""}>${pair ? photo(pair) : players.map((image) => `<span>${image}</span>`).join("")}</div>`;
   };
+  // Elo uses the overall frozen at checkoff; before that, the catalog value applies.
+  const teamOverall = (side) => match.team_snapshot?.[side] ?? match.teams?.[side]?.overall;
+  const club = (side) => {
+    const overall = teamOverall(side);
+    return `<div class="match-overview-club"><span class="match-overview-club-name">${esc(match.teams[side].name)}</span><span class="match-overview-overall"${overall == null ? ' data-missing' : ""}>${overall == null ? "Overall needed" : `<b>${esc(overall)}</b> OVR`}</span></div>`;
+  };
   const identity = (side) =>
     `<div class="match-overview-side" data-side="${side}"><div class="match-overview-players" data-format="${match.format}">${members(side)
       .map(
         (player) =>
           `<a class="match-overview-person" href="${esc(APP.url("player", { player: player.id, game: match.game }))}"${doubles ? ` aria-label="${esc(player.name)}"` : ""}>${doubles ? UI.fitPlayerName(player.name) : `<span>${esc(player.name)}</span>`}${UI.nationalityFlags(player)}</a>`,
       )
-      .join("")}</div><span class="match-before-elo">Elo <b>${UI.elo(context.sides[side])}</b></span>${match.teams?.[side] ? `<div class="match-overview-club">${esc(match.teams[side].name)}</div>` : ""}</div>`;
+      .join("")}</div><span class="match-before-elo">Elo <b>${UI.elo(context.sides[side])}</b></span>${match.teams?.[side] ? club(side) : ""}</div>`;
   const crest = (side) => `<span class="match-overview-crest" aria-hidden="true">${match.teams?.[side] ? UI.catalogVisual(match.teams[side]) : ""}</span>`;
   const form = (side) =>
     `<section class="match-context-card"><h4>${esc(names(side))}</h4><div class="match-form-strip">${context.sides[side].form.map((item) => `<span class="match-form-result" data-result="${item.result}" title="${esc(`${item.result === "W" ? "Win" : item.result === "L" ? "Loss" : "Draw"} · ${item.score.join("–")} vs ${item.opponent} · ${UI.date(item.played_at ?? item.submitted)}`)}">${item.result}</span>`).join("") || '<span class="muted">No earlier accepted results.</span>'}</div><p class="hint">${context.sides[side].form.length ? "Oldest to newest" : "Form starts after the first accepted result."}</p></section>`;

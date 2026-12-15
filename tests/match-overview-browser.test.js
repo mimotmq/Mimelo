@@ -188,9 +188,13 @@ test("clicking a result opens a large historical overview with form, h2h, odds a
     assert.equal(await dialog.locator(".match-overview-identities .avatar").count(), 0);
     assert.equal(await dialog.locator(".match-overview-identities .match-overview-person").count(), 2);
     assert.equal(await dialog.locator(".match-overview-identities .match-main-score .score").count(), 1);
-    assert.deepEqual(await dialog.locator(".match-overview-club").allTextContents(), [
+    assert.deepEqual(await dialog.locator(".match-overview-club-name").allTextContents(), [
       "Overview A",
       "Overview B",
+    ]);
+    assert.deepEqual(await dialog.locator(".match-overview-overall").allTextContents(), [
+      "80 OVR",
+      "80 OVR",
     ]);
     const score = dialog.locator(".match-main-score");
     const crests = score.locator(".match-overview-crest img");
