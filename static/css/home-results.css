@@ -41,7 +41,8 @@
   background: transparent;
   color: var(--on-navy);
   font: inherit;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
+  min-height: 32px;
   cursor: pointer;
 }
 .recent-results-pause:hover {
@@ -169,11 +170,11 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--on-navy-muted);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
 }
 .recent-result-meta b {
   color: var(--on-navy);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .recent-result-meta time {
@@ -259,7 +260,7 @@
 }
 .recent-result .match-score-detail,
 .recent-result-competition {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--on-navy-muted);
 }
 .recent-result-competition {
@@ -295,7 +296,7 @@
     gap: 3px;
   }
   .recent-result .tennis-score-head {
-    font-size: 0.58rem;
+    font-size: 0.7rem;
   }
   .recent-result .match-stock-icons .catalog-stock-icon {
     width: 17px;

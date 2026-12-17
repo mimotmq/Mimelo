@@ -649,7 +649,7 @@ APP.run(async () => {
     const calendarMarkup = !calendar ? "" : `<section class="panel"><div class="panel-head"><h2>League calendar</h2></div><div class="panel-body">
       <p class="hint">Deadlines are 11:59 PM Eastern on the final day.</p>
       ${c.canManage && calendar.overdue ? `<p class="notice-strip" role="status"><strong>${UI.count(calendar.overdue, "game is", "games are")} past the deadline.</strong> Record a result, a forfeit or a double forfeit for each one.</p>` : ""}
-      <div class="table-wrap"><table><thead><tr><th>Round</th><th>Opens</th><th>Due</th></tr></thead><tbody>${calendar.weeks.map((week) =>
+      <div class="table-wrap"><table class="league-calendar"><thead><tr><th>Round</th><th>Opens</th><th>Due</th></tr></thead><tbody>${calendar.weeks.map((week) =>
         `<tr><th scope="row">${c.settings.conferenceLayout?.calendar?.template ? "" : `Week ${week.week} · `}${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
       ${calendar.weeks.some((week) => week.kind === "makeup") ? "" : `<tr><th scope="row">Makeups</th><td>${esc(leagueDate(calendar.makeups))}</td><td>${esc(leagueDate(calendar.makeupCloses - 1))}</td></tr>`}
       ${calendar.session ? "" : `<tr><th scope="row">Seed-lock deadline</th><td colspan="2">${esc(leagueDate(calendar.seedLock - 1))}</td></tr>`}

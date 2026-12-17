@@ -522,8 +522,8 @@ a.fixture-match {
 .competition-title h1 { overflow-wrap: anywhere; }
 #comp-info-button {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1107,7 +1107,9 @@ label.prediction-choice { cursor: pointer; }
   color: var(--ink-2);
   background: transparent;
   font: inherit;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
+  min-height: 32px;
+  padding: 4px 8px;
   cursor: pointer;
 }
 .bt-score-preview-button:hover,
