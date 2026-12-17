@@ -46,6 +46,11 @@ function addResult(rows, f, football) {
   if (!a || !b || f.no_contest) return;
   a.played++;
   b.played++;
+  if (f.double_forfeit) {
+    a.l++;
+    b.l++;
+    return;
+  }
   const winner = standingsWinner(f);
   if (winner === a.entry) {
     a.w++;

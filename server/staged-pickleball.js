@@ -1,12 +1,18 @@
 import { assert, integer } from "./db.js";
 import { conferenceSchedule } from "./conferences.js";
-import { STAGED_LEAGUE, calendarWeeks, easternMidnight } from "../static/js/league-calendar.js";
+import { STAGED_LEAGUE, calendarWeeks, easternMidnight, isRotationCalendar } from "../static/js/league-calendar.js";
+import { validateRotationLayout, rotationSchedule, rotationWindow } from "./rotation-groups.js";
 
 export function isStagedLeague(c) {
   return c.settings.conferenceLayout?.preset === STAGED_LEAGUE;
 }
 
+export function isRotationLeague(c) {
+  return isStagedLeague(c) && isRotationCalendar(c.settings.conferenceLayout.calendar);
+}
+
 export function validateStagedLayout(layout) {
+  if (isRotationCalendar(layout.calendar)) return validateRotationLayout(layout);
   const { calendar, conferences, games } = layout;
   assert(calendar && Array.isArray(calendar.weeks) && calendar.weeks.length && calendar.weeks.length <= 64,
     "Enter 1–64 game weeks.");
@@ -61,6 +67,7 @@ function distribute(matches, weeks) {
 }
 
 export function stagedSchedule(layout) {
+  if (isRotationCalendar(layout.calendar)) return rotationSchedule(layout);
   const weeks = calendarWeeks(layout.calendar);
   const byKind = (kind) => weeks.filter((week) => week.kind === kind);
   const scheduled = [];
@@ -94,6 +101,9 @@ export function stagedCalendar(c) {
   const calendar = c.settings.conferenceLayout.calendar;
   const playoff = c.settings.useRainDate ? calendar.rainDay : calendar.playoffDay;
   const weeks = calendarWeeks(calendar);
+  // Moving the league session to its rain date moves every session fixture.
+  if (isRotationCalendar(calendar) && c.settings.useSessionRainDate)
+    Object.assign(weeks.at(-1), { opens: easternMidnight(calendar.sessionRainDay), closes: easternMidnight(calendar.sessionRainDay, true) });
   const makeup = weeks.find((week) => week.kind === "makeup");
   const seedLock = easternMidnight(calendar.seedLock, true);
   return {
@@ -105,10 +115,18 @@ export function stagedCalendar(c) {
   };
 }
 
+// The game week a league fixture belongs to, before any makeup move.
+export function stagedWeekWindow(c, round) {
+  const weeks = stagedCalendar(c).weeks;
+  return isRotationLeague(c) ? rotationWindow(weeks, round) : weeks[round - 1];
+}
+
 export function stagedFixtureWindow(c, fixture) {
   const calendar = stagedCalendar(c);
   if (fixture.stage !== "league") return calendar.playoffs;
-  const week = calendar.weeks[fixture.round - 1];
+  const week = isRotationLeague(c)
+    ? rotationWindow(calendar.weeks, fixture.round)
+    : calendar.weeks[fixture.round - 1];
   if (isStagedMakeup(calendar, week, fixture.scheduled))
     return { opens: calendar.makeups, closes: calendar.makeupCloses };
   return week;

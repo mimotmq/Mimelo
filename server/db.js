@@ -199,6 +199,16 @@ export function openDb(path) {
     db.exec(`ALTER TABLE teams ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1));
       INSERT INTO migrations VALUES(15);`);
   })();
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM migrations WHERE version=16").get()) return;
+    // A rotation-group placeholder stores which ranked teams fill it; session fixtures add a round, court and wave.
+    db.exec(`ALTER TABLE fixtures ADD COLUMN slot TEXT;
+      ALTER TABLE fixtures ADD COLUMN session_round INTEGER;
+      ALTER TABLE fixtures ADD COLUMN court INTEGER;
+      ALTER TABLE fixtures ADD COLUMN wave INTEGER;
+      ALTER TABLE fixtures ADD COLUMN double_forfeit INTEGER NOT NULL DEFAULT 0;
+      INSERT INTO migrations VALUES(16);`);
+  })();
   // Connected overlaps form a single sortable group. This makes the ordering
   // deterministic even when A overlaps B and B overlaps C, but A misses C.
   db.exec(`CREATE TEMP VIEW match_chronology AS

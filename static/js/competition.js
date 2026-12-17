@@ -25,6 +25,7 @@ APP.run(async () => {
     timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
   }).format(timestamp);
   const { aggregateRounds } = await import("./aggregate-rounds.js");
+  const { courtSheetMarkup, sessionSettings } = await import("./court-sheet.js");
   const { entrantName } = await import("./competition-entrants.js");
   const { bindFixtureScorePopover } =
     await import("./fixture-score-popover.js");
@@ -228,6 +229,7 @@ APP.run(async () => {
           ["", "Choose the winner"],
           [f.a, name(f.a)],
           [f.b, name(f.b)],
+          ...(c.leagueCalendar && f.stage === "league" ? [["double", "Neither team · double forfeit"]] : []),
         ],
         "",
       ) +
@@ -250,6 +252,11 @@ APP.run(async () => {
         "<p>No Elo is awarded for a forfeit.</p>",
       async (data) => {
         if (!data.get("winner")) throw new Error("Choose the advancing side.");
+        if (data.get("winner") === "double") {
+          await APP.api("fixtures/" + f.id + "/double-forfeit", {});
+          await load();
+          return;
+        }
         const scores = String(data.get("games") || "").trim();
         const games = scores
           ? scores.split(",").map((part) => {
@@ -641,14 +648,15 @@ APP.run(async () => {
       ${c.canManage ? `<details><summary>Pair responses</summary><ul>${qualifiers.map((entry) => `<li>${esc(name(entry))} · ${attendance(entry)}</li>`).join("")}</ul></details>` : ""}</div>`;
     const calendarMarkup = !calendar ? "" : `<section class="panel"><div class="panel-head"><h2>League calendar</h2></div><div class="panel-body">
       <p class="hint">Deadlines are 11:59 PM Eastern on the final day.</p>
+      ${c.canManage && calendar.overdue ? `<p class="notice-strip" role="status"><strong>${UI.count(calendar.overdue, "game is", "games are")} past the deadline.</strong> Record a result, a forfeit or a double forfeit for each one.</p>` : ""}
       <div class="table-wrap"><table><thead><tr><th>Round</th><th>Opens</th><th>Due</th></tr></thead><tbody>${calendar.weeks.map((week) =>
-        `<tr><th scope="row">Week ${week.week} · ${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
+        `<tr><th scope="row">${c.settings.conferenceLayout?.calendar?.template ? "" : `Week ${week.week} · `}${esc(week.label)}${calendar.swissAwaiting.includes(week.week) ? " · awaiting pairings" : ""}</th><td>${esc(leagueDate(week.opens))}</td><td>${esc(leagueDate(week.closes - 1))}</td></tr>`).join("")}
       ${calendar.weeks.some((week) => week.kind === "makeup") ? "" : `<tr><th scope="row">Makeups</th><td>${esc(leagueDate(calendar.makeups))}</td><td>${esc(leagueDate(calendar.makeupCloses - 1))}</td></tr>`}
-      <tr><th scope="row">Seed-lock deadline</th><td colspan="2">${esc(leagueDate(calendar.seedLock - 1))}</td></tr>
+      ${calendar.session ? "" : `<tr><th scope="row">Seed-lock deadline</th><td colspan="2">${esc(leagueDate(calendar.seedLock - 1))}</td></tr>`}
       <tr><th scope="row">Playoff day</th><td colspan="2">${esc(leagueDate(calendar.playoffs.opens))}</td></tr></tbody></table></div>
       ${calendar.qualificationShortfall ? '<p class="notice-strip">There are too few eligible teams to fill the configured playoff slots.</p>' : ""}
       ${attendanceMarkup}${c.state === "active" && c.canManage ? button(c.settings.useRainDate ? "Restore playoff date" : "Use rain date", "rain-date") : ""}</div></section>`;
-    $("[data-overview-summary]", overviewPanel).innerHTML = `${calendarMarkup}${
+    $("[data-overview-summary]", overviewPanel).innerHTML = `${calendarMarkup}${courtSheetMarkup(c, { esc, name, leagueDate, button })}${
       summaryTables.length
         ? `
       <section class="panel"><div class="panel-head"><h2>${c.settings.conferenceLayout ? "Divisions" : c.kind === "groups" ? "Groups" : "Standings"}</h2>${button("Full standings", "overview", 'data-overview-view="table"')}</div>
@@ -679,6 +687,8 @@ APP.run(async () => {
               .join("")}</ul>`
           : '<p class="muted">Fixtures appear after the draw.</p>'
       }</div></section>`;
+    const sessionButton = $("[data-action=session-settings]", overviewPanel);
+    if (sessionButton) sessionButton.onclick = () => sessionSettings(c, load);
     const rainDate = $("[data-action=rain-date]", overviewPanel);
     if (rainDate) rainDate.onclick = async () => {
       rainDate.disabled = true;
@@ -734,7 +744,9 @@ APP.run(async () => {
             const time = f.played_at || f.scheduled;
             const result = f.no_contest
               ? "No contest"
-              : f.match_id || f.forfeit
+              : f.double_forfeit
+                ? "Double forfeit"
+                : f.match_id || f.forfeit
                 ? fixtureScoreText(f)
                 : "vs";
             const games =
@@ -793,8 +805,9 @@ APP.run(async () => {
               : f.status === "ready"
                 ? `<button type="button" class="fixture-match" data-fixture-preview="${f.id}">${content}</button>`
                 : `<div class="fixture-match">${content}</div>`;
-            const outcome =
-              f.forfeit && isKnockout(f)
+            const outcome = f.double_forfeit
+              ? "<span>Both teams lose</span>"
+              : f.forfeit && isKnockout(f)
                 ? `<span>${esc(name(f.winner))} advances</span>`
                 : f.forfeit
                   ? `<span>${esc(name(f.winner))} wins</span>`

@@ -19,8 +19,9 @@ import {
 import { scopedStandings } from "../static/js/standings-scopes.js";
 import {
   isStagedLeague, validateStagedLayout, stagedSchedule, pairSwissTeams, stagedFixtureWindow,
-  stagedCalendar,
+  stagedCalendar, isRotationLeague,
 } from "./staged-pickleball.js";
+import { isGroupSlot, sessionCourts, drawSessionDuos, DEFAULT_COURTS } from "./rotation-groups.js";
 import { STAGED_LEAGUE } from "../static/js/league-calendar.js";
 import { validatePickleballFormat } from "./scoring.js";
 import { bracketSeedOrder, isBracketFixture } from "../static/js/bracket-picks.js";
@@ -841,6 +842,8 @@ export function draw(db, c, user) {
         f.b,
       );
       if (uva && !f.a) db.prepare("UPDATE fixtures SET status='unreleased' WHERE id=?").run(id);
+      if (f.slot) db.prepare("UPDATE fixtures SET slot=?,session_round=? WHERE id=?")
+        .run(JSON.stringify(f.slot), f.sessionRound ?? null, id);
     }
   } else if (c.kind === "league") league(db, c, ids);
   else if (c.kind === "groups") {
@@ -980,6 +983,12 @@ export function standings(
       b.nc = (b.nc || 0) + 1;
       continue;
     }
+    // A double forfeit is a loss for both teams with no points scored.
+    if (f.double_forfeit) {
+      a.l++;
+      b.l++;
+      continue;
+    }
     const winner = standingsWinner(f);
     if (winner === f.a) {
       a.w++;
@@ -1017,7 +1026,70 @@ function qualificationDecisions(db, id) {
     .all(id).map((row) => [row.pool, json(row.entries, [])]));
 }
 
+// Gameweek 7 is drawn once the bye week closes and every earlier game is settled.
+function sessionRelease(db, c, fixtures, now) {
+  const slots = fixtures.filter((f) => f.status === "unreleased" && f.session_round);
+  if (!slots.length) return null;
+  const calendar = stagedCalendar(c);
+  const bye = calendar.weeks.find((week) => week.kind === "makeup");
+  if (now < bye.closes) return null;
+  const earlier = fixtures.filter((f) => f.stage === "league" && !f.session_round);
+  if (earlier.some((f) => f.status !== "completed")) return null;
+  const rows = standings(db, c, "", earlier.map((f) => f.id), null, true);
+  const pct = new Map(rows.map((row) => [row.entry, row.pct]));
+  const ranks = c.settings.divisionRanks;
+  const duo = (conference, n) => [ranks[conference][0][n - 1], ranks[conference][1][n - 1]];
+  const value = (conference) => [1, 2, 3, 4, 5].map((n) => duo(conference, n).reduce((sum, id) => sum + pct.get(id), 0) / 2);
+  const minorFor = drawSessionDuos(value(0), value(1), pairSwissTeams);
+  return {
+    slots,
+    pairs: slots.map((f) => {
+      const slot = json(f.slot);
+      const sides = [...duo(0, slot.duo), ...duo(1, minorFor[slot.duo - 1])];
+      return slot.sides.map((side) => sides["ABCD".indexOf(side)]);
+    }),
+    session: minorFor,
+    notice: "Gameweek 7 draw and court sheet are published",
+  };
+}
+
+export function assignSessionCourts(db, c) {
+  const fixtures = db.prepare("SELECT id,session_round FROM fixtures WHERE competition_id=? AND session_round IS NOT NULL").all(c.id);
+  const update = db.prepare("UPDATE fixtures SET wave=?,court=? WHERE id=?");
+  for (const { id, wave, court } of sessionCourts(fixtures, c.settings.sessionCourts ?? DEFAULT_COURTS)) update.run(wave, court, id);
+}
+
+// Gameweeks 2-6 depend only on the Gameweek 1 rank in each division.
+function rotationRelease(db, c, fixtures, decisions, now) {
+  const slots = fixtures.filter((f) => f.status === "unreleased" && isGroupSlot(json(f.slot)));
+  if (!slots.length) return sessionRelease(db, c, fixtures, now);
+  const opening = fixtures.filter((f) => f.stage === "league" && f.round === 1);
+  if (opening.some((f) => f.status !== "completed")) return null;
+  const rows = standings(db, c, "", opening.map((f) => f.id), null, true);
+  const pending = [], ranks = [];
+  for (const [i, conference] of c.settings.conferenceLayout.conferences.entries()) {
+    ranks.push(conference.divisions.map((division, j) => {
+      const ranked = orderTiedRows(scopedStandings(rows, division.entries), `@gw1-rank-${i}-${j}`,
+        `${conference.name} ${division.name} · Gameweek 1 rank`, decisions);
+      if (ranked.pending) pending.push(ranked.pending);
+      return ranked.rows?.map((row) => row.entry);
+    }));
+  }
+  if (pending.length) return { pending };
+  const team = ([conference, division, rank]) => ranks[conference][division][rank - 1];
+  return {
+    slots,
+    pairs: slots.map((f) => {
+      const slot = json(f.slot);
+      return [team(slot.a), team(slot.b)];
+    }),
+    ranks,
+    notice: "Gameweek 2–6 groups are published",
+  };
+}
+
 function swissRelease(db, c, fixtures, decisions, now) {
+  if (isRotationLeague(c)) return rotationRelease(db, c, fixtures, decisions, now);
   const slots = fixtures.filter((f) => f.status === "unreleased");
   if (!slots.length) return null;
   const round = slots[0].round;
@@ -1137,8 +1209,17 @@ export function progress(db, c, now = Date.now()) {
       const update = db.prepare("UPDATE fixtures SET a=?,b=?,status='ready' WHERE id=? AND status='unreleased'");
       swiss.slots.forEach((slot, index) => update.run(...swiss.pairs[index], slot.id));
       audit(db, null, "competition.swiss-release", c.id, { round: swiss.slots[0].round });
+      if (swiss.ranks) {
+        c.settings.divisionRanks = swiss.ranks;
+        db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+      }
+      if (swiss.session) {
+        c.settings.sessionDraw = swiss.session;
+        db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+        assignSessionCourts(db, c);
+      }
       const players = entries(db, c.id).flatMap((entry) => entry.players.map((player) => player.id));
-      notify(db, c.game, players, "competition", c.name + " · " + swiss.slots[0].label + " pairings are published",
+      notify(db, c.game, players, "competition", c.name + " · " + (swiss.notice ?? swiss.slots[0].label + " pairings are published"),
         `/competition.html?game=${c.game}&id=${c.id}`);
     }
   }
@@ -1335,6 +1416,15 @@ export function serializeCompetition(db, c) {
       leagueCalendar: {
         ...stagedCalendar(c),
         swissAwaiting: [...new Set(fs.filter((f) => f.status === "unreleased").map((f) => f.round))],
+        ...(isRotationLeague(c) ? { session: {
+          day: stagedCalendar(c).weeks.at(-1).opens,
+          rain: Boolean(c.settings.useSessionRainDate),
+          rainLabel: c.settings.conferenceLayout.calendar.sessionRainDay,
+          courts: c.settings.sessionCourts ?? DEFAULT_COURTS,
+          start: c.settings.sessionStart ?? null,
+        } } : {}),
+        overdue: fs.filter((f) => f.stage === "league" && f.status === "ready" &&
+          Date.now() >= stagedFixtureWindow(c, f).closes).length,
         qualificationShortfall: prelimComplete && !plan.pending.length && plan.selected.length < c.settings.playoffCount,
         ...(c.settings.playoffSeedsPublished ? {
           attendanceCloses: Math.min(c.settings.playoffSeedsPublished + 86400000, stagedCalendar(c).playoffs.opens),

@@ -24,7 +24,7 @@ import { registerBadgeImport } from "./badge-import.js";
 import { deleteCompetition } from "./competition-deletion.js";
 import { retireEafc26 } from "./retire-eafc26.js";
 import { replacePlayer, fixturePlayers, canRecordFixture } from "./competitions.js";
-import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow, isStagedMakeup } from "./staged-pickleball.js";
+import { isStagedLeague, validateStagedLayout, stagedCalendar, stagedFixtureWindow, isStagedMakeup, stagedWeekWindow, isRotationLeague } from "./staged-pickleball.js";
 import { STAGED_LEAGUE, DEFAULT_STANDINGS } from "../static/js/league-calendar.js";
 import { competitionForecast } from "./competition-forecast.js";
 import { bracketPredictions, saveBracketPrediction, lockBracketPredictions } from "./bracket-predictions.js";
@@ -69,6 +69,7 @@ import {
   addEntry,
   draw,
   progress,
+  assignSessionCourts,
   standings,
   serializeCompetition,
   competitionNamesFor,
@@ -2022,9 +2023,10 @@ export async function createApp(options = {}) {
     );
     const time = req.body.scheduled ? Number(req.body.scheduled) : null;
     assert(time === null || Number.isFinite(time), "Invalid scheduled time.");
+    assert(!(isRotationLeague(c) && f.session_round), "League session games move together with the session date.", 409);
     if (time !== null && isStagedLeague(c)) {
       const calendar = stagedCalendar(c);
-      const window = f.stage === "league" ? calendar.weeks[f.round - 1] : calendar.playoffs;
+      const window = f.stage === "league" ? stagedWeekWindow(c, f.round) : calendar.playoffs;
       assert((time >= window.opens && time < window.closes) ||
         (f.stage === "league" && isStagedMakeup(calendar, window, time)),
       "Choose a time within the fixture's game week or the makeup window.");
@@ -2046,6 +2048,35 @@ export async function createApp(options = {}) {
       db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
       db.prepare("UPDATE fixtures SET scheduled=NULL WHERE competition_id=? AND stage IN ('knockout','semifinal','final')").run(c.id);
       audit(db, user, "competition.playoff-day", c.id, { rain: req.body.rain });
+      return { ok: true };
+    });
+  });
+  // League session settings: court count, start time and the rain date.
+  app.patch("/api/competitions/:id/session", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const c = getCompetition(db, req.params.id);
+      assert(organizer(db, user, c), "Organizer access required.", 403);
+      assert(isRotationLeague(c), "This league has no league session.");
+      const body = req.body || {};
+      const begun = db.prepare(`SELECT 1 FROM fixtures f LEFT JOIN matches m ON m.fixture_id=f.id AND m.status<>'voided'
+        WHERE f.competition_id=? AND f.session_round IS NOT NULL AND (f.status='completed' OR m.id IS NOT NULL)`).get(c.id);
+      if (body.courts !== undefined) {
+        assert(!begun, "Courts are locked once a session result is submitted.", 409);
+        c.settings.sessionCourts = integer(body.courts, 1, 10);
+      }
+      if (body.start !== undefined) {
+        assert(body.start === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(body.start), "Enter a start time such as 18:00.");
+        c.settings.sessionStart = body.start;
+      }
+      if (body.rain !== undefined) {
+        assert(typeof body.rain === "boolean", "Choose the session day or its rain date.");
+        assert(!begun, "The session date is locked once a result is submitted.", 409);
+        c.settings.useSessionRainDate = body.rain;
+      }
+      db.prepare("UPDATE competitions SET settings=? WHERE id=?").run(JSON.stringify(c.settings), c.id);
+      assignSessionCourts(db, c);
+      audit(db, user, "competition.session", c.id, body);
       return { ok: true };
     });
   });
@@ -2071,6 +2102,24 @@ export async function createApp(options = {}) {
       forfeit(db, req.params.id, req.body.winner, participant(req), req.body),
     ),
   );
+  app.post("/api/fixtures/:id/double-forfeit", async (req) => {
+    const user = participant(req);
+    return tx(() => {
+      const fixture = db.prepare("SELECT * FROM fixtures WHERE id=?").get(integer(req.params.id, 1));
+      assert(fixture && fixture.status === "ready", "Choose a ready fixture.");
+      const competition = getCompetition(db, fixture.competition_id);
+      assert(organizer(db, user, competition), "Only the organizer or an admin can declare a double forfeit.", 403);
+      assert(isStagedLeague(competition) && fixture.stage === "league",
+        "Double forfeits are for regular-season games in a staged league.");
+      assert(!db.prepare("SELECT 1 FROM matches WHERE fixture_id=? AND status<>'voided'").get(fixture.id),
+        "This fixture already has a result.", 409);
+      db.prepare("UPDATE fixtures SET status='completed',forfeited=1,double_forfeit=1,winner=NULL,loser=NULL WHERE id=?")
+        .run(fixture.id);
+      audit(db, user, "fixture.double-forfeit", fixture.id);
+      progress(db, getCompetition(db, competition.id));
+      return { ok: true };
+    });
+  });
   app.post("/api/fixtures/:id/no-contest", async (req) => {
     const user = participant(req);
     return tx(() => {

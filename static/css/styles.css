@@ -2012,3 +2012,14 @@ dialog.dialog.comp-create { width: min(760px, calc(100% - 32px)); }
 .comp-seed-row > span { flex:1; min-width:120px; overflow-wrap:anywhere; }
 .comp-seed-row > div { display:flex; gap:8px; align-items:center; }
 .comp-seed-row input { width:96px; }
+
+/* Gameweek 7 court sheet */
+.court-wave { margin-top: 16px; }
+.court-vs { color: var(--muted); font-weight: 600; padding: 0 2px; }
+.court-wave h3 { font-size: .95rem; margin-bottom: 6px; }
+.court-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.court-list li { display: grid; grid-template-columns: 5.5rem 1fr; gap: 4px 10px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.court-number { font-weight: 700; font-variant-numeric: tabular-nums; }
+.court-teams { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.court-result { grid-column: 2; color: var(--muted); font-size: .85rem; }
+@media (min-width: 720px) { .court-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

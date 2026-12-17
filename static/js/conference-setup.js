@@ -1,4 +1,4 @@
-import { STAGED_LEAGUE, UVA_CALENDAR } from "./league-calendar.js";
+import { STAGED_LEAGUE, UVA_CALENDAR, ROTATION_GROUPS, ROTATION_CALENDAR, isRotationCalendar } from "./league-calendar.js";
 import { mountAssignmentBoard } from "./assignment-board.js";
 import { entrantName as name } from "./competition-entrants.js";
 
@@ -33,7 +33,8 @@ export function configureConferences(c, reload) {
     "Conferences and schedule",
     (canStage ? select("Schedule", "staged-format", [
       ["standard", "Standard conference schedule"], [STAGED_LEAGUE, "Staged calendar and Swiss"],
-    ], layout?.preset ?? "standard") : "") +
+      [ROTATION_GROUPS, "Rotating groups (20 teams)"],
+    ], isRotationCalendar(layout?.calendar) ? ROTATION_GROUPS : layout?.preset ?? "standard") : "") +
     '<div class="form-grid" data-conference-names>' + confs.map((conf, i) => conferenceField(i, conf.name)).join("") + '</div>' +
     '<div class="form-actions" data-staged><button class="btn btn-outline btn-sm" type="button" data-add-conference>Add conference</button><button class="btn btn-outline btn-sm" type="button" data-remove-conference>Remove last conference</button></div>' +
     '<div class="form-grid">' + field("Wild cards per conference", "wildcards", layout?.wildcards ?? Math.min(3, Math.max(0, Math.floor(entries.length / 2) - guesses)), "number", 'min="0" max="64" required') +
@@ -57,13 +58,15 @@ export function configureConferences(c, reload) {
     '<details data-staged open><summary>Game weeks and playoffs</summary><p class="hint">Dates use Eastern time. The final day ends at 11:59 PM.</p><div data-game-weeks></div><button class="btn btn-outline btn-sm" type="button" data-add-week>Add game week</button><div class="form-grid">' +
     [["Seed-lock deadline", "seedLock"], ["Playoff day", "playoffDay"], ["Rain date", "rainDay"]]
       .map(([label, key]) => field(label, key, calendar[key], "date", "required")).join("") +
+    '<div data-rotation>' + field("Session rain date", "sessionRainDay", calendar.sessionRainDay ?? ROTATION_CALENDAR.sessionRainDay, "date", "required") + '</div>' +
     '<div data-legacy-makeup>' + field("Makeups open after the last game week", "makeupStart", calendar.makeupStart ?? "", "date", "required") + '</div>' +
     select("Swiss pairing order", "swissOrder", [["standings", "Standings"], ["elo", "Average doubles Elo"]], calendar.swissOrder) +
     select("Playoffs", "playoffMode", [["conference", "Conference playoffs, then championship"], ["combined", "Combined playoff bracket"]], calendar.playoffMode) +
     '</div></details>' +
     (layout ? '<label class="check"><input type="checkbox" name="remove">Return to a single league table and regular round robin</label>' : ""),
     async (data) => {
-      const staged = data.get("staged-format") === STAGED_LEAGUE;
+      const rotation = data.get("staged-format") === ROTATION_GROUPS;
+      const staged = rotation || data.get("staged-format") === STAGED_LEAGUE;
       const conferences = Array.from({ length: conferenceCount }, (_, i) => ({
         name: data.get("conference" + i).trim(), divisions: [],
       }));
@@ -101,6 +104,7 @@ export function configureConferences(c, reload) {
       }));
       const stagedCalendar = Object.fromEntries(["makeupStart", "seedLock", "playoffDay", "rainDay", "swissOrder", "playoffMode"]
         .map((key) => [key, data.get(key)]));
+      if (rotation) Object.assign(stagedCalendar, { template: ROTATION_GROUPS, sessionRainDay: data.get("sessionRainDay") });
       stagedCalendar.weeks = [...dialog.querySelectorAll("[data-game-week]")].map((row) =>
         Object.fromEntries(["kind", "start", "end"].map((key) => [key, row.querySelector(`[data-${key}]`).value])));
       const draft = {
@@ -124,7 +128,18 @@ export function configureConferences(c, reload) {
   );
   dialog.classList.add("competition-settings-dialog");
   const mode = dialog.querySelector("[name=staged-format]");
-  if (mode && !wasStaged) mode.addEventListener("change", () => {
+  if (mode) mode.addEventListener("change", () => {
+    if (mode.value === ROTATION_GROUPS) {
+      weekList.replaceChildren();
+      ROTATION_CALENDAR.weeks.forEach(addWeek);
+      for (const [key, value] of Object.entries({
+        division: 8, conference: 10, cross: 4, wildcards: 2, divisionQualifiers: 2,
+        ...Object.fromEntries(["seedLock", "playoffDay", "rainDay", "sessionRainDay", "playoffMode"].map((key) => [key, ROTATION_CALENDAR[key]])),
+      }))
+        dialog.querySelector(`[name="${key}"]`).value = value;
+      return;
+    }
+    if (wasStaged) return;
     if (mode.value === STAGED_LEAGUE && !mode.dataset.defaultsApplied) {
       const size = Math.max(2, Math.floor(entries.length / 4));
       const qualifiers = size === 2 ? 1 : 2;
@@ -138,9 +153,10 @@ export function configureConferences(c, reload) {
   });
 
   function updateMode() {
-    const staged = mode?.value === STAGED_LEAGUE;
-    for (const section of dialog.querySelectorAll("[data-staged],[data-standard]")) {
-      section.hidden = section.hasAttribute("data-staged") !== staged;
+    const rotation = mode?.value === ROTATION_GROUPS;
+    const staged = rotation || mode?.value === STAGED_LEAGUE;
+    for (const section of dialog.querySelectorAll("[data-staged],[data-standard],[data-rotation]")) {
+      section.hidden = section.hasAttribute("data-rotation") ? !rotation : section.hasAttribute("data-staged") !== staged;
       section.querySelectorAll("input,select,button").forEach((control) => { control.disabled = section.hidden; });
     }
     updateMakeups();
@@ -254,7 +270,7 @@ export function configureConferences(c, reload) {
     const row = document.createElement("div");
     row.className = "form-grid";
     row.dataset.gameWeek = "";
-    row.innerHTML = select("Week type", "kind-" + id, [["division", "Division play"], ["crossover", "Conference crossover"], ["swiss", "Swiss"], ["makeup", "Makeup week"]], week.kind) +
+    row.innerHTML = select("Week type", "kind-" + id, [["division", "Division play"], ["crossover", "Conference crossover"], ["swiss", "Swiss"], ["makeup", "Makeup week"], ["groups", "Group week"], ["session", "League session"]], week.kind) +
       field("First day", "start-" + id, week.start ?? "", "date", "required") +
       field("Last day", "end-" + id, week.end ?? "", "date", "required") +
       '<button class="btn btn-ghost" type="button">Remove week</button>';

@@ -1,6 +1,6 @@
 import { lowerIsBetter } from "../static/js/standings-stats.js";
 import { isBracketFixture } from "../static/js/bracket-picks.js";
-import { isStagedLeague } from "./staged-pickleball.js";
+import { isStagedLeague, isRotationLeague } from "./staged-pickleball.js";
 
 export function qualificationChanges(qualifiers, fixtures) {
   const qualified = new Set(qualifiers);
@@ -137,7 +137,8 @@ export function crossGroupTable(tables, settings, random = null) {
 }
 function conferencePlan(c, rows, decisions) {
   const pending = [],
-    seeds = [];
+    seeds = [],
+    divisionWinners = [];
   const uva = isStagedLeague(c);
   // Keep the ordering the standings engine computed, rebuilding ties after subsetting.
   const subset = (ids) => {
@@ -180,6 +181,7 @@ function conferencePlan(c, rows, decisions) {
       if (candidates.length < count) continue;
       const wildcards = count ? choose(candidates, count, `@wildcards-${i}`, `${conf.name} wild cards`) : [];
       if (wildcards.length !== count) continue;
+      divisionWinners.push(...winners);
       const top = orderTiedRows(subset(winners), `@top-seed-${i}`, `${conf.name} · division winners`, decisions);
       const rest = orderTiedRows(subset([...runnersUp, ...wildcards]), `@other-seed-${i}`, `${conf.name} · runners-up and wild card`, decisions);
       for (const group of [top, rest]) if (group.pending) pending.push(group.pending);
@@ -209,9 +211,14 @@ function conferencePlan(c, rows, decisions) {
   }
   let combinedSeeds;
   if (uva && !pending.length && c.settings.conferenceLayout.calendar.playoffMode === "combined") {
-    const combined = orderTiedRows(subset(seeds.flat()), "@combined-seed", "Combined playoff seeding", decisions);
-    if (combined.pending) pending.push(combined.pending);
-    else combinedSeeds = combined.rows.map((row) => row.entry);
+    // NFL-style: division winners take the top seeds, and the byes, ahead of better records.
+    const groups = isRotationLeague(c)
+      ? [[divisionWinners, "@combined-seed-winners", "Combined playoff seeding · division winners"],
+        [seeds.flat().filter((id) => !divisionWinners.includes(id)), "@combined-seed", "Combined playoff seeding"]]
+      : [[seeds.flat(), "@combined-seed", "Combined playoff seeding"]];
+    const ordered = groups.map(([ids, key, label]) => orderTiedRows(subset(ids), key, label, decisions));
+    for (const group of ordered) if (group.pending) pending.push(group.pending);
+    if (ordered.every((group) => group.rows)) combinedSeeds = ordered.flatMap((group) => group.rows.map((row) => row.entry));
   }
   return {
     direct: seeds.flat(),
