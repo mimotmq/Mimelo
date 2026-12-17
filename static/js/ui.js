@@ -1170,7 +1170,7 @@
     const appearance = document.createElement("link");
     appearance.rel = "stylesheet";
     appearance.href =
-      "css/appearance.css?v=competition-overview-and-bracket-fit";
+      "css/appearance.css?v=league-readability";
     await new Promise((resolve, reject) => {
       appearance.onload = resolve;
       appearance.onerror = () =>
