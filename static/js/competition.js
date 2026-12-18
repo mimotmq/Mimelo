@@ -994,7 +994,9 @@ APP.run(async () => {
     if (c.settings.conferenceLayout) {
       const { games, wildcards, playoffSeeds } = c.settings.conferenceLayout;
       $("#rules-points-copy").append(
-        ` Each entrant plays ${games.division} division, ${games.conference} other conference and ${games.cross} interconference games. ${playoffSeeds ? "The organizer set the playoff seeds." : `Each division winner and ${wildcards} wild cards per conference advance. Conference champions meet in the final.`}`,
+        ` Each entrant plays ${games.division} division, ${games.conference} other conference and ${games.cross} interconference games. ${playoffSeeds ? "The organizer set the playoff seeds." : `${c.settings.conferenceLayout.conferences.every((conf) => conf.divisions.length === 1)
+          ? `The top ${1 + wildcards} in each conference advance.`
+          : wildcards ? `Each division winner and ${wildcards} wild ${wildcards === 1 ? "card" : "cards"} per conference advance.` : "Each division winner advances."} Conference champions meet in the final.`}`,
       );
     }
     $("#aggregate-rules")?.remove();

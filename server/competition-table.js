@@ -179,11 +179,11 @@ function conferencePlan(c, rows, decisions) {
       const candidates = eligible.filter((id) => !winners.includes(id) && !runnersUp.includes(id));
       const count = c.settings.conferenceLayout.wildcards;
       if (candidates.length < count) continue;
-      const wildcards = count ? choose(candidates, count, `@wildcards-${i}`, `${conf.name} wild cards`) : [];
+      const wildcards = count ? choose(candidates, count, `@wildcards-${i}`, `${conf.name} ${extraPlaces(conf)}`) : [];
       if (wildcards.length !== count) continue;
       divisionWinners.push(...winners);
       const top = orderTiedRows(subset(winners), `@top-seed-${i}`, `${conf.name} · division winners`, decisions);
-      const rest = orderTiedRows(subset([...runnersUp, ...wildcards]), `@other-seed-${i}`, `${conf.name} · runners-up and wild card`, decisions);
+      const rest = orderTiedRows(subset([...runnersUp, ...wildcards]), `@other-seed-${i}`, `${conf.name} · ${conf.divisions.length > 1 ? "runners-up and wild cards" : "playoff places"}`, decisions);
       for (const group of [top, rest]) if (group.pending) pending.push(group.pending);
       if (top.rows && rest.rows) seeds.push([...top.rows, ...rest.rows].map((row) => row.entry));
       continue;
@@ -204,7 +204,7 @@ function conferencePlan(c, rows, decisions) {
             ids.filter((id) => !winners.includes(id)),
             wildcardCount,
             `@wildcards-${i}`,
-            conf.name + " wild cards",
+            conf.name + " " + extraPlaces(conf),
           )
         : [];
     seeds.push([...subset(winners), ...subset(extras)].map((r) => r.entry));
@@ -230,6 +230,9 @@ function conferencePlan(c, rows, decisions) {
     combinedSeeds,
   };
 }
+// "Wild card" only means something when division winners are seeded ahead of
+// the rest; with a single division per conference the places are just the top X.
+const extraPlaces = (conf) => (conf.divisions.length > 1 ? "wild cards" : "playoff places");
 export function qualificationPlan(
   c,
   tables,

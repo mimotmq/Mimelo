@@ -203,7 +203,7 @@ function renderPlayoffPicture(c, section) {
     if (!single) leaders.forEach((id) => roles.set(id, `Leads ${conf.divisions.find((d) => d.entries.includes(id))?.name}`));
     return `<article class="picture-card" data-odds="${columns.length}"><header class="picture-card-head"><h3>${esc(conf.name)}</h3><span class="muted">${UI.count(all.length, "team")}</span></header>
       <div class="picture-columns" aria-hidden="true"${columns.length ? "" : " hidden"}><span>Seed</span><span></span><span>Team</span><span class="picture-odds" style="--cols:${columns.length}">${columns.map(([, label]) => `<span>${label}</span>`).join("")}</span></div>
-      ${group(single ? "Conference leader" : "Division leaders", leaders, seeds)}${group(qualifiers > 1 ? "Runners-up and wild cards" : "Wild cards", rest, seeds)}${group("In the hunt", hunt)}${group(field ? "Missed the playoffs" : "Eliminated", out)}</article>`;
+      ${group(conf.divisions.length === 1 ? "Conference leader" : "Division leaders", leaders, seeds)}${group(conf.divisions.length === 1 ? "Playoff places" : !layout.wildcards ? "Division qualifiers" : qualifiers > 1 ? "Runners-up and wild cards" : "Wild cards", rest, seeds)}${group("In the hunt", hunt)}${group(field ? "Missed the playoffs" : "Eliminated", out)}</article>`;
   });
   section.classList.add("playoff-picture");
   section.innerHTML = `<div class="panel-head"><div><h2>Playoff picture</h2><p>${field ? "Final regular-season seeds" : "If the season ended today"}</p></div><span class="chip">Estimated chances</span></div>
