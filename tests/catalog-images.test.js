@@ -863,13 +863,10 @@ test("admins manage match images and players see badges, per-game stock icons, a
   assert.deepEqual(errors, []);
 });
 
-test("Madden seed catalog imports and franchise logos are shared by Current and All-Time teams", async (t) => {
+test("Madden's seeded catalog takes uploaded logos shared by Current and All-Time teams", async (t) => {
   const h = await setup(t);
-  const { execFileSync } = await import("node:child_process");
-  execFileSync(process.execPath, ["scripts/madden-logos.js", "--csv"]);
-  const imported = await h.upload("/api/teams/madden27/import", readFileSync("artifacts/madden27-teams.csv"));
-  assert.equal(imported.imported, 66);
   const teams = (await h.call("GET", "/api/teams/madden27/selection"));
+  assert.equal(teams.length, 66);
   const byCode = Object.fromEntries(teams.map((team) => [team.code, team]));
   assert.equal(byCode.KC.gender, "current");
   assert.equal(byCode["KC-AT"].gender, "all-time");
@@ -889,7 +886,8 @@ KC-AT,Kansas City Chiefs (All-Time),all-time,,,logos/kc.png,
   const logos = await h.call("GET", "/api/games/madden27/images?kind=team&q=KC");
   const current = logos.rows.find((row) => row.key === "KC"),
     allTime = logos.rows.find((row) => row.key === "KC-AT");
-  assert(current.image);
+  // The upload replaces the bundled logo for both rows.
+  assert(current.image && !current.image.startsWith("/assets/madden/"));
   assert.equal(current.image, allTime.image);
   // EA FC crests stay separate from Madden logos.
   assert.equal((await h.call("GET", "/api/games/eafc27/images?kind=team&q=KC")).rows.length, 0);
