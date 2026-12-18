@@ -1,4 +1,5 @@
 import { conferenceBracketSeeds } from "./conferences.js";
+import { isRotationLeague, isStagedLeague } from "./staged-pickleball.js";
 import { lowerIsBetter } from "../static/js/standings-stats.js";
 import {
   rankTable,
@@ -226,17 +227,52 @@ function hypotheticalBracket(ids, tables, c) {
   }
   return fs;
 }
+// Unreleased rotation fixtures name ranks, not teams: draw them from a simulated Gameweek 1.
+function resolveRotationSlots(c, slots, outcomes, football, random) {
+  const layout = c.settings.conferenceLayout;
+  const ranks = c.settings.divisionRanks || layout.conferences.map((conf) =>
+    conf.divisions.map((div) => {
+      const games = outcomes.filter((f) => f.round === 1 && div.entries.includes(f.a) && div.entries.includes(f.b));
+      const rows = div.entries.map((entry) => ({ entry, played: 0, w: 0, d: 0, l: 0, for: 0, against: 0, points_difference: 0 }));
+      for (const f of games) addResult(rows, f, football);
+      return rankTable(rows, games, c.settings.tieBreaks, football, random, true).map((r) => r.entry);
+    }));
+  const team = ([conf, div, rank]) => ranks[conf]?.[div]?.[rank - 1] ?? null;
+  const duo = (conf, n) => [team([conf, 0, n]), team([conf, 1, n])];
+  let minorFor = c.settings.sessionDraw;
+  if (!minorFor) {
+    minorFor = ranks[0][0].map((_, i) => i + 1);
+    for (let i = minorFor.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [minorFor[i], minorFor[j]] = [minorFor[j], minorFor[i]];
+    }
+  }
+  return slots.map((f) => {
+    const slot = typeof f.slot === "string" ? JSON.parse(f.slot) : f.slot;
+    if (slot.sides) {
+      const sides = [...duo(0, slot.duo), ...duo(1, minorFor[slot.duo - 1])];
+      const [a, b] = slot.sides.map((side) => sides["ABCD".indexOf(side)]);
+      return { ...f, a, b };
+    }
+    return slot.a && slot.b ? { ...f, a: team(slot.a), b: team(slot.b) } : f;
+  });
+}
 function simulate(c, ratings, football, drawRate, random) {
   const tables = Object.fromEntries(
     Object.entries(c.standings).map(([pool, rows]) => [pool, cloneRows(rows)]),
   );
   const prelim = c.fixtures.filter(preliminary),
     outcomes = prelim.filter(terminal);
-  for (const f of prelim.filter((f) => !terminal(f))) {
+  const play = (f) => {
     const sampled = sampleFixture(f, ratings, football, drawRate, random, c);
     addResult(tables[f.pool], sampled, football);
     outcomes.push(sampled);
-  }
+  };
+  const open = prelim.filter((f) => !terminal(f));
+  const slotted = open.filter((f) => f.status === "unreleased" && f.slot);
+  for (const f of open) if (!slotted.includes(f)) play(f);
+  if (slotted.length && isRotationLeague(c))
+    for (const f of resolveRotationSlots(c, slotted, outcomes, football, random)) play(f);
   for (const [pool, rows] of Object.entries(tables))
     tables[pool] = rankTable(
       rows,
@@ -330,7 +366,7 @@ function simulate(c, ratings, football, drawRate, random) {
     }
   }
   if (c.kind === "league" && !c.settings.playoffs)
-    return { champion: c.champion || selected[0], selected: [], next: [] };
+    return { champion: c.champion || selected[0], selected: [], next: [], conferenceSeeds };
   let fs = c.fixtures.filter(knockout);
   if (!fs.length)
     fs = hypotheticalBracket(
@@ -341,7 +377,9 @@ function simulate(c, ratings, football, drawRate, random) {
   const resolved = new Map(),
     first = new Set(),
     next = [];
-  let champion = null;
+  let champion = null,
+    step = 0;
+  const reached = new Map();
   for (let pass = 0; pass < 32; pass++) {
     let changed = false;
     for (const original of fs) {
@@ -377,15 +415,25 @@ function simulate(c, ratings, football, drawRate, random) {
             if (sample.winner === entry) next.push(entry);
           }
       resolved.set(f.id, sample);
+      if (sample.status !== "cancelled" && sample.pool !== "P") {
+        step++;
+        for (const entry of [sample.a, sample.b].filter(Boolean))
+          reached.set(entry, step + (entry === sample.winner ? 0.5 : 0));
+      }
       changed = true;
       if (sample.status !== "cancelled" && sample.pool !== "P")
         champion = sample.winner;
     }
     if (!changed) break;
   }
-  return { champion: c.champion || champion, selected, next };
+  champion = c.champion || champion;
+  if (champion) reached.set(champion, Infinity);
+  // A conference's champion is whichever of its seeds goes furthest in the bracket.
+  const conferenceChampions = (conferenceSeeds || []).map((ids) =>
+    ids.reduce((best, id) => ((reached.get(id) ?? 0) > (reached.get(best) ?? 0) ? id : best), null));
+  return { champion, selected, next, conferenceSeeds, conferenceChampions };
 }
-function proofGroup(c, rows, fixtures, football) {
+function proofGroup(c, rows, fixtures, football, unknown = new Map()) {
   const remaining = fixtures.filter((f) => !terminal(f)),
     completed = fixtures.filter(terminal),
     n = rows.length;
@@ -403,11 +451,12 @@ function proofGroup(c, rows, fixtures, football) {
     ]),
   );
   const order = orderedCriteria(c.settings.tieBreaks);
-  if (remaining.length > 8) {
+  const left = (entry) =>
+    remaining.filter((f) => f.a === entry || f.b === entry).length +
+    (unknown.get(entry) || 0);
+  if (remaining.length > 8 || [...unknown.values()].some(Boolean)) {
     for (const r of rows) {
-      const count = remaining.filter(
-        (f) => f.a === r.entry || f.b === r.entry,
-      ).length;
+      const count = left(r.entry);
       const min = r.points,
         max = min + count * (football ? 3 : 1);
       const above = rows.filter(
@@ -416,9 +465,7 @@ function proofGroup(c, rows, fixtures, football) {
       const below = rows.filter(
         (o) =>
           o.entry !== r.entry &&
-          o.points +
-            remaining.filter((f) => f.a === o.entry || f.b === o.entry).length *
-              (football ? 3 : 1) <
+          o.points + left(o.entry) * (football ? 3 : 1) <
             min,
       ).length;
       limits.set(r.entry, {
@@ -555,6 +602,9 @@ export function competitionForecast(
       next_round: 0,
       status: "contending",
       group_winner: false,
+      division: 0,
+      top_seed: 0,
+      conference: 0,
     }));
   if (!c.fixtures.length)
     return {
@@ -599,15 +649,42 @@ export function competitionForecast(
       if (counts.has(id)) counts.get(id).qualification++;
     for (const id of simulation.next)
       if (counts.has(id)) counts.get(id).next_round++;
+    const layout = c.settings.conferenceLayout;
+    (simulation.conferenceSeeds || []).forEach((ids, i) => {
+      const divisions = layout?.conferences[i]?.divisions.length ?? 0;
+      ids.slice(0, divisions).forEach((id, seed) => {
+        const row = counts.get(id);
+        if (!row) return;
+        row.division++;
+        if (!seed) row.top_seed++;
+      });
+      const winner = counts.get(simulation.conferenceChampions?.[i]);
+      if (winner) winner.conference++;
+    });
   }
+  const conferenceOdds = Boolean(c.settings.conferenceLayout);
+  for (const row of rows)
+    for (const key of ["division", "top_seed", "conference"])
+      row[key] = conferenceOdds ? row[key] / iterations : null;
   const proofs = new Map(),
     poolFor = new Map();
+  // Rotation teams all play the same number of games, so a team's unreleased
+  // games are its share of the schedule not yet tied to an opponent.
+  const rotation = isRotationLeague(c),
+    unknown = new Map();
+  if (rotation) {
+    const prelimGames = c.fixtures.filter(preliminary);
+    const perTeam = (2 * prelimGames.length) / Math.max(1, c.entries.length);
+    for (const e of c.entries)
+      unknown.set(e.id, perTeam - prelimGames.filter((f) => f.a === e.id || f.b === e.id).length);
+  }
   for (const [pool, table] of Object.entries(c.standings)) {
     const groupProof = proofGroup(
       c,
       table,
       c.fixtures.filter((f) => preliminary(f) && f.pool === pool),
       football,
+      unknown,
     );
     for (const [id, proof] of groupProof) {
       proofs.set(id, proof);
@@ -625,6 +702,17 @@ export function competitionForecast(
     hasBracket = c.fixtures.some(knockout);
   const prelimDone = c.fixtures.filter(preliminary).every(terminal),
     qualified = new Set(plan.selected);
+  // Wins order the table exactly when they lead, or when PCT leads and every
+  // entrant plays the same number of counted games.
+  const games = new Map(rows.map((r) => [r.entry, 0]));
+  for (const f of c.fixtures.filter(preliminary))
+    for (const id of [f.a, f.b]) if (games.has(id)) games.set(id, games.get(id) + 1);
+  const firstCriterion = orderedCriteria(c.settings.tieBreaks)[0];
+  const winsDecide = firstCriterion === "points" || (firstCriterion === "pct" && !football &&
+    (rotation || new Set(games.values()).size === 1) && !c.entries.some((e) => e.withdrawn) &&
+    !c.fixtures.some((f) => preliminary(f) && f.no_contest));
+  // Proofs need both sides of every remaining game.
+  const unknownOpponents = !rotation && c.fixtures.some((f) => preliminary(f) && !terminal(f) && (!f.a || !f.b));
   for (const row of rows) {
     row.title /= iterations;
     row.qualification = hasNext ? row.qualification / iterations : null;
@@ -684,20 +772,23 @@ export function competitionForecast(
         const other = conf.divisions
           .flatMap((d) => d.entries)
           .filter((id) => id !== row.entry);
+        // Staged leagues send the top `q` of each division; the rest chase wild cards.
+        const q = isStagedLeague(c) ? Math.max(1, c.settings.conferenceLayout.divisionQualifiers || 1) : 1;
+        const wildcards = c.settings.conferenceLayout.wildcards || 0;
+        const mayPass = (id) => proofs.get(id).maxPoints >= proof.minPoints;
+        const surelyAhead = (id) => proofs.get(id).minPoints > proof.maxPoints;
         through =
-          rivals.every((id) => proofs.get(id).maxPoints < proof.minPoints) ||
-          other.filter((id) => proofs.get(id).maxPoints >= proof.minPoints)
-            .length < c.settings.conferenceLayout.wildcards;
+          rivals.filter(mayPass).length < q ||
+          other.filter(mayPass).length < q + wildcards;
         out =
-          rivals.some((id) => proofs.get(id).minPoints > proof.maxPoints) &&
-          other.filter((id) => proofs.get(id).minPoints > proof.maxPoints)
-            .length >=
-            conf.divisions.length + c.settings.conferenceLayout.wildcards;
-        if (orderedCriteria(c.settings.tieBreaks)[0] !== "points") {
+          rivals.filter(surelyAhead).length >= q &&
+          other.filter(surelyAhead).length >= conf.divisions.length * q + wildcards;
+        if (!winsDecide) {
           through = false;
           out = false;
         }
       }
+      if (unknownOpponents) through = out = false;
       if (prelimDone && !plan.pending.length) {
         through = qualified.has(row.entry);
         out = !through;

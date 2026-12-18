@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Every ongoing league and tournament in the mimELo group record book.">
+<title>Competitions — mimELo</title>
+<link rel="icon" href="assets/brand/m-crest.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="player-directory-page competition-directory-page">
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html" aria-label="mimELo home">
+      <span class="crest-plate"><img src="assets/brand/m-crest.png" width="600" height="450" alt="mimELo crest"></span>
+      <span><span class="brand-word">mim<span>ELo</span></span><span class="brand-sub">The group record book</span></span>
+    </a>
+    <nav class="main-nav" aria-label="Primary">
+      <a class="nav-link" href="index.html#games">Games</a>
+      <a class="nav-link" href="players.html">Players</a>
+      <a class="nav-link" href="competitions.html" aria-current="page">Competitions</a>
+    </nav>
+    <div class="header-actions">
+      <a class="btn btn-ghost header-login" href="login.html">Log in</a>
+      <a class="btn btn-primary" href="index.html#games">Open a game <span data-icon="arrow" data-size="18"></span></a>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="directory-main">
+  <section class="directory-hero">
+    <div class="wrap directory-hero-inner">
+      <div>
+        <div class="breadcrumb"><a href="index.html">Home</a><span class="sep">/</span><span>Competitions</span></div>
+        <span class="eyebrow">The group record book</span>
+        <h1>Competitions</h1>
+        <p class="sub">Every ongoing league and tournament, across all games.</p>
+      </div>
+      <div class="directory-count"><b id="directory-count">0</b><span>ongoing</span></div>
+    </div>
+  </section>
+  <section class="section-tight directory-section" aria-label="Ongoing competitions">
+    <div class="wrap">
+      <div class="directory-toolbar">
+        <label class="search-field">
+          <span data-icon="search" data-size="18"></span>
+          <input class="input" type="search" id="directory-search" placeholder="Search competitions" aria-label="Search competitions by name">
+        </label>
+        <div class="directory-filter" id="directory-games" role="group" aria-label="Filter by game"></div>
+      </div>
+      <div id="competition-directory" aria-live="polite"></div>
+      <p class="directory-empty" id="directory-empty" hidden>No ongoing competitions match.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div>
+        <div class="footer-brand"><span class="crest-plate"><img src="assets/brand/m-crest.png" width="600" height="450" alt=""></span><div><span class="brand-word">mim<span>ELo</span></span><span class="brand-sub">The record book</span></div></div>
+        <p class="footer-blurb">A record book for the group's games. Elo, leagues, and tournaments, kept in one place.</p>
+      </div>
+      <div class="footer-col"><h3>Games</h3><a href="game.html">EA FC 27</a><a href="game.html?game=madden27">Madden NFL 27</a><a href="game.html?game=smash">Super Smash Bros.</a><a href="game.html?game=tennis">Tennis</a><a href="game.html?game=tt">Table tennis</a></div>
+      <div class="footer-col"><h3>The book</h3><a href="players.html">Players</a><a href="game.html?view=rankings">Rankings</a><a href="competitions.html">Competitions</a></div>
+      <div class="footer-col"><h3>Group</h3><a href="login.html">Log in</a><a href="account.html">Account</a><a href="admin.html">Admin</a></div>
+    </div>
+    <div class="footer-bottom"><p>Independent fan project.</p><span>mimELo · All time</span></div>
+  </div>
+</footer>
+
+<script src="js/data.js?v=madden27"></script>
+<script src="js/ui.js?v=madden27"></script>
+<script src="js/competitions.js?v=competition-directory"></script>
+</body>
+</html>

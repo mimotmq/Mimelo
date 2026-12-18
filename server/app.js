@@ -1053,18 +1053,21 @@ export async function createApp(options = {}) {
   app.get("/api/competitions", async (req) => {
     const { limit, offset } = page(req.query),
       g = req.query.game || "eafc27";
-    game(g);
+    // game=all lists every game; state=ongoing keeps those not yet finished.
+    const everyGame = g === "all";
+    if (!everyGame) game(g);
     const q = `%${String(req.query.q || "").slice(0, 100)}%`;
+    const ongoing = req.query.state === "ongoing";
+    const where = `WHERE ${everyGame ? "?='all'" : "game=?"} AND name LIKE ?${ongoing ? " AND state<>'completed'" : ""}`;
+    const order = ongoing
+      ? "ORDER BY CASE state WHEN 'active' THEN 0 WHEN 'closed' THEN 1 ELSE 2 END,id DESC"
+      : "ORDER BY id DESC";
     return {
       total: db
-        .prepare(
-          "SELECT COUNT(*) n FROM competitions WHERE game=? AND name LIKE ?",
-        )
+        .prepare(`SELECT COUNT(*) n FROM competitions ${where}`)
         .get(g, q).n,
       rows: db
-        .prepare(
-          "SELECT * FROM competitions WHERE game=? AND name LIKE ? ORDER BY id DESC LIMIT ? OFFSET ?",
-        )
+        .prepare(`SELECT * FROM competitions ${where} ${order} LIMIT ? OFFSET ?`)
         .all(g, q, limit, offset)
         .map((c) => ({
           ...c,
@@ -1144,7 +1147,7 @@ export async function createApp(options = {}) {
   const forecastCache = new Map();
   app.get("/api/competitions/:id/projection", async (req) => {
     const c = serializeCompetition(db, getCompetition(db, req.params.id));
-    if (isStagedLeague(c) && !c.fixtures.some((f) => f.stage === "final"))
+    if (isStagedLeague(c) && !isRotationLeague(c) && !c.fixtures.some((f) => f.stage === "final"))
       return { available: false, rows: [], reason: "The playoff outlook opens once the seeds are published." };
     const ratingRows = db
       .prepare(
@@ -1167,12 +1170,19 @@ export async function createApp(options = {}) {
       .update(JSON.stringify([c, ratings, drawRate]))
       .digest("hex");
     const cached = forecastCache.get(c.id);
-    if (cached?.signature === signature) return cached.result;
-    const result = competitionForecast(c, { ratings, football, drawRate });
-    if (forecastCache.size >= 30)
-      forecastCache.delete(forecastCache.keys().next().value);
-    forecastCache.set(c.id, { signature, result });
-    return result;
+    let result = cached?.signature === signature ? cached.result : null;
+    if (!result) {
+      result = competitionForecast(c, { ratings, football, drawRate });
+      if (forecastCache.size >= 30)
+        forecastCache.delete(forecastCache.keys().next().value);
+      forecastCache.set(c.id, { signature, result });
+    }
+    if (!result.available || !c.settings.conferenceLayout) return result;
+    // Clinched teams wear their win face, eliminated ones their loss face.
+    const status = new Map(result.rows.map((row) => [row.entry, row.status]));
+    const faces = withMatchPortraits.entries(c, req.user, (id) =>
+      ({ qualified: "win", champion: "win", eliminated: "loss" })[status.get(id)] || "neutral");
+    return { ...result, faces };
   });
   app.get("/api/competitions/:id", async (req) => {
     const c = getCompetition(db, req.params.id);

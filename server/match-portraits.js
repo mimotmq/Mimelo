@@ -205,7 +205,7 @@ export function registerMatchPortraits(app, { db, uploads, participant, administ
 
   const substitutes = db.prepare("SELECT 1 FROM fixture_substitutions WHERE fixture_id=? AND entry_id=? LIMIT 1");
   const fixture = db.prepare("SELECT a,b FROM fixtures WHERE id=?");
-  return (match, kind, viewer) => {
+  const decorate = (match, kind, viewer) => {
     if (!viewer?.approved)
       return { participants: match.participants.map((player) => ({ ...player, photo: null })) };
     const slots = matchPhotoSlots(match, kind);
@@ -224,4 +224,21 @@ export function registerMatchPortraits(app, { db, uploads, participant, administ
     });
     return { participants, team_portraits, substituted_sides: substituted };
   };
+  // One face per entrant: the pair's own photo for this competition, else each player's.
+  decorate.entries = (c, viewer, slotFor) => {
+    if (!viewer?.approved) return {};
+    return Object.fromEntries(c.entries.filter((e) => !e.withdrawn).map((e) => {
+      const slot = slotFor(e.id), ids = e.players.map((p) => p.id).sort((a, b) => a - b);
+      const pair = ids.length === 2 && portraitFor(slot, (candidate) => pairGet.get(...ids, c.id, candidate));
+      if (pair) return [e.id, { slot: pair.slot, pair: true, people: [{ name: e.name, photo: pair.photo }] }];
+      return [e.id, {
+        slot,
+        people: e.players.map((p) => {
+          const own = portraitFor(slot, (candidate) => get.get(p.id, candidate));
+          return { name: p.name, photo: own?.photo || p.photo || null, portrait: Boolean(own) };
+        }),
+      }];
+    }));
+  };
+  return decorate;
 }

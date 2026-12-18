@@ -1,6 +1,8 @@
 import { entrantName, groupLabel } from "./competition-entrants.js";
 
-export function mountAssignmentBoard(root, sections, move) {
+// options.laneHead(lane) and options.sectionTools(section) return extra
+// markup for a lane header and a section header; the board re-renders both.
+export function mountAssignmentBoard(root, sections, move, options = {}) {
   let lanes = [];
   let dragging = null;
   const { esc } = UI;
@@ -17,9 +19,9 @@ export function mountAssignmentBoard(root, sections, move) {
     const groups = sections();
     lanes = groups.flatMap((section) => section.lanes);
     root.innerHTML = groups.map((section) => `<section class="assignment-section">
-      ${section.title ? `<h4>${esc(section.title)}</h4>` : ""}
+      ${section.title || options.sectionTools ? `<div class="assignment-section-head">${section.title ? `<h4>${esc(section.title)}</h4>` : ""}${options.sectionTools?.(section) ?? ""}</div>` : ""}
       <div class="assignment-lanes">${section.lanes.map((lane) => `<div class="assignment-lane" data-assignment-lane="${lanes.indexOf(lane)}">
-        <h5>${esc(lane.title)} <span>${lane.entries.length}</span></h5>
+        ${options.laneHead ? options.laneHead(lane) : `<h5>${esc(lane.title)} <span>${lane.entries.length}</span></h5>`}
         <ul aria-label="${esc(lane.destination)}">${cards(lane)}</ul>
       </div>`).join("")}</div></section>`).join("");
   }

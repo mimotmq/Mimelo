@@ -127,7 +127,7 @@ async function drawnLeague(t, handle) {
   const c = await api("POST", "competitions/" + league.id + "/draw", {});
   const details = () => serializeCompetition(db, getCompetition(db, league.id));
   const post = (fixture, score) => accept(db, submit(db, "pickleball", { fixture: fixture.id, score: { games: [score] } }, owner).id, owner, 1);
-  return { app, db, owner, weeks, layout, league, c, api, call, details, post };
+  return { app, db, owner, weeks, layout, league, c, api, call, details, post, signIn };
 }
 
 test("Gameweeks 2-6 are released from settled Gameweek 1 ranks", async (t) => {
@@ -202,6 +202,14 @@ test("the setup dialog saves a rotating-groups calendar", async (t) => {
   await dialog.getByLabel("Schedule", { exact: true }).selectOption(ROTATION_CALENDAR.template);
   assert.equal(await dialog.getByLabel("Other conference", { exact: true }).inputValue(), "4");
   assert.equal(await dialog.getByLabel("Session rain date").inputValue(), "2027-04-29");
+  // Conferences and divisions take any names; the defaults are renamed in place.
+  await dialog.getByLabel("Conference 1", { exact: true }).fill("Major");
+  await dialog.getByLabel("Conference 2", { exact: true }).fill("Minor");
+  for (const [from, to] of [["Major · North", "Symphony"], ["Major · South", "Symposium"], ["Minor · North", "Sonnet"], ["Minor · South", "Sonata"]]) {
+    const input = dialog.getByLabel("Division name, " + from, { exact: true });
+    await input.fill(to);
+    await input.press("Enter");
+  }
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("rowheader", { name: "Gameweek 7" }).waitFor();
@@ -210,10 +218,12 @@ test("the setup dialog saves a rotating-groups calendar", async (t) => {
   assert.equal(saved.calendar.template, ROTATION_CALENDAR.template);
   assert.deepEqual(saved.calendar.weeks, ROTATION_CALENDAR.weeks);
   assert.deepEqual(saved.conferences.map((conference) => conference.divisions.map((division) => division.entries.length)), [[5, 5], [5, 5]]);
+  assert.deepEqual(saved.conferences.map((conference) => [conference.name, conference.divisions.map((division) => division.name)]),
+    [["Major", ["Symphony", "Symposium"]], ["Minor", ["Sonnet", "Sonata"]]]);
 });
 
 test("a full simulated season runs from Gameweek 1 to a champion", async (t) => {
-  const { app, db, owner, weeks, layout, league, api, call, details, post } = await drawnLeague(t, "season_organizer");
+  const { app, db, owner, weeks, layout, league, api, call, details, post, signIn } = await drawnLeague(t, "season_organizer");
   const path = "competitions/" + league.id;
   const division = new Map(layout.conferences.flatMap((conference, ci) =>
     conference.divisions.map((d, di) => d.entries.map((id) => [id, ci * 2 + di]))).flat());
@@ -234,6 +244,12 @@ test("a full simulated season runs from Gameweek 1 to a champion", async (t) => 
   };
   const winners = layout.conferences.flatMap((conference) => conference.divisions.map((d) => d.entries[0]));
   const runnerUp = layout.conferences[0].divisions[0].entries[1];
+  // The playoff picture simulates unreleased rank slots before Gameweek 1 is played.
+  const preseason = await api("GET", path + "/projection");
+  assert(preseason.available, preseason.reason);
+  assert(preseason.rows.every((row) => row.division > 0 && row.conference > 0 && row.status === "contending"));
+  assert(Math.abs(preseason.rows.reduce((sum, row) => sum + row.division, 0) - 4) < 1e-9, "four division leaders per season");
+  assert.equal(preseason.faces[winners[0]].slot, "neutral");
   let skipped;
   for (const week of weeks.slice(0, 6)) {
     t.mock.timers.setTime(week.opens + 3600000);
@@ -250,6 +266,16 @@ test("a full simulated season runs from Gameweek 1 to a champion", async (t) => 
     }
   }
   assert(skipped);
+  // Unbeaten division leaders clinch before the Gameweek 7 draw, and wear their win face.
+  await signIn();
+  const outlook = await api("GET", path + "/projection");
+  const status = new Map(outlook.rows.map((row) => [row.entry, row.status]));
+  assert(winners.every((id) => status.get(id) === "qualified"), JSON.stringify(outlook.rows));
+  assert(outlook.rows.some((row) => row.status === "eliminated"));
+  assert.equal(outlook.faces[winners[0]].slot, "win");
+  const out = outlook.rows.find((row) => row.status === "eliminated");
+  assert.equal(outlook.faces[out.entry].slot, "loss");
+  assert.equal(out.qualification, 0);
   // During the bye week the game is overdue, and the GW7 draw waits after the bye week too.
   t.mock.timers.setTime(weeks[6].opens + 3600000);
   clearTies();

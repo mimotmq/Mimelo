@@ -297,4 +297,60 @@ body[data-game="madden27"] {
 /* League calendar: three short columns fit a phone without sideways scrolling. */
 .league-calendar { min-width: 0; }
 .league-calendar th, .league-calendar td { white-space: normal; padding: 10px 8px; }
+.league-calendar td { white-space: nowrap; }
+.league-calendar .calendar-note { display: block; color: var(--muted); font-weight: 400; font-size: .78rem; }
 .league-calendar th[scope="row"] { font-family: inherit; font-size: .85rem; letter-spacing: 0; text-transform: none; color: var(--ink); background: transparent; }
+
+/* Site directories: game filter chips, per-game player records, ongoing competitions */
+.directory-toolbar { flex-wrap: wrap; }
+.directory-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.directory-chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 14px;
+  border: 1px solid var(--line); border-radius: var(--pill); background: var(--surface);
+  color: var(--ink); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer;
+  transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease);
+}
+.directory-chip:hover { border-color: var(--accent); }
+.directory-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.directory-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.directory-game-dot[data-game="pickleball"] { background: #2f9e8f; }
+.directory-game-dot[data-game="madden27"] { background: #0b2a5b; }
+.directory-chip[aria-pressed="true"] .directory-game-dot { box-shadow: 0 0 0 2px var(--on-accent); }
+.directory-player-main .directory-avatar { width: 68px; height: 68px; flex: none; border-radius: 50%; object-fit: cover; font-size: 1.2rem; }
+.directory-label .directory-game-dot { display: inline-block; vertical-align: middle; margin-right: 4px; }
+.directory-records { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.directory-record {
+  display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2);
+}
+.directory-record .directory-label { grid-column: 1 / -1; margin-bottom: 4px; }
+.directory-record b { font-family: var(--font-mono); font-size: 1.35rem; }
+.directory-wdl { grid-column: 1 / -1; margin-top: 4px; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.directory-player > .link-arrow { margin-top: 16px; }
+
+.directory-game-section + .directory-game-section { margin-top: 36px; }
+.directory-game-heading {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  margin: 0 0 4px; font-family: var(--font-display); font-size: 1.1rem;
+}
+.directory-game-heading a { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; }
+.directory-game-heading a:hover { color: var(--accent); }
+.directory-game-heading .muted { font-family: inherit; font-size: .85rem; font-weight: 500; }
+.directory-competition-list { border-top: 1px solid var(--line); }
+.directory-competition .competition-list-copy { grid-column: 1 / 3; }
+.directory-state {
+  display: inline-block; margin-bottom: 8px; padding: 2px 9px; border-radius: var(--pill);
+  font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  background: var(--surface-2); color: var(--ink-2);
+}
+.directory-state[data-state="active"] { background: var(--success-soft); color: var(--success); }
+.directory-state[data-state="registration"] { background: var(--accent-soft); color: var(--accent); }
+.directory-progress { display: flex; align-items: center; gap: 10px; }
+.directory-progress-track { width: min(160px, 35%); height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; flex: none; }
+.directory-progress-track > span { display: block; height: 100%; background: var(--accent); }
+@media (max-width: 650px) {
+  .directory-filter { position: relative; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding: 2px 0 6px; scrollbar-width: none; }
+  .directory-chip { flex: none; min-height: 44px; }
+}
+.directory-player-main .directory-initials { width: 68px; height: 68px; flex: none; border-radius: 50%; font-size: 1.2rem; background: var(--navy); color: var(--on-navy); }
+.directory-unrated { grid-column: 1 / -1; font-weight: 600; }

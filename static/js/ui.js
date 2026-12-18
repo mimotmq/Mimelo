@@ -161,7 +161,9 @@
         await save(new FormData(e.target), d);
         d.close();
       } catch (x) {
-        $("[role=alert]", d).textContent = x.message;
+        const alert = $("[role=alert]", d);
+        alert.textContent = x.message;
+        alert.scrollIntoView({ block: "nearest" });
       } finally {
         b.disabled = false;
       }
@@ -438,7 +440,7 @@
       nav.className = "main-nav";
       nav.setAttribute("aria-label", "Primary");
       nav.innerHTML =
-        '<a class="nav-link" href="index.html">Home</a><a class="nav-link" href="players.html">Players</a>';
+        '<a class="nav-link" href="index.html">Home</a><a class="nav-link" href="players.html">Players</a><a class="nav-link" href="competitions.html">Competitions</a>';
       $(".brand", header).after(nav);
       const back = $('.header-actions a[href*="game.html"]');
       if (back) {
@@ -516,13 +518,15 @@
     }
     const siteLinks = [
       ["index.html", "Games", "game"],
-      ["players.html", "Players", "users"],
+      [gameContext ? `players.html?game=${APP.slug}` : "players.html", "Players", "users"],
+      // A game's own sidebar already links its competitions.
+      ...(gameContext ? [] : [["competitions.html", "Competitions", "trophy"]]),
       [APP.me ? "account.html" : "login.html", APP.me ? "My account" : "Log in", "user"],
     ];
     if (!gameContext && (APP.me?.site_admin || APP.me?.admin_of?.length))
       siteLinks.push(["admin.html", "Administration", "settings"]);
     sidebar.insertAdjacentHTML("afterbegin", `<nav class="side-nav" aria-label="Site pages">${siteLinks.map(([href, label, glyph]) =>
-      `<a class="side-link" href="${href}"${location.pathname.split("/").pop() === href || (location.pathname === "/" && href === "index.html") ? ' aria-current="page"' : ""}>${icon(glyph, 19)} ${label}</a>`,
+      `<a class="side-link" href="${href}"${location.pathname.split("/").pop() === href.split("?")[0] || (location.pathname === "/" && href === "index.html") ? ' aria-current="page"' : ""}>${icon(glyph, 19)} ${label}</a>`,
     ).join("")}</nav>`);
     shell.classList.add("adaptive-navigation");
     sidebar.id = "game-navigation";
@@ -1015,7 +1019,11 @@
     chooser.onchange();
   }
   function entrantLinks(entry, players = entry.players) {
-    const roster = players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name))).join(" + ");
+    const links = players.map((p) => (p.id || p.player_id ? playerLink(p) : esc(p.name)));
+    // Pairs stay one unit that wraps between partners, never inside a name.
+    const roster = links.length > 1
+      ? `<span class="entrant-pair">${links.join('<span class="pair-sep"> + </span>')}</span>`
+      : links.join("");
     return entry?.team_name
       ? `<strong>${esc(entry.team_name)}</strong><span class="entrant-roster">${roster}</span>`
       : roster;
@@ -1172,7 +1180,7 @@
     const appearance = document.createElement("link");
     appearance.rel = "stylesheet";
     appearance.href =
-      "css/appearance.css?v=league-readability-madden";
+      "css/appearance.css?v=site-directories";
     await new Promise((resolve, reject) => {
       appearance.onload = resolve;
       appearance.onerror = () =>
@@ -1417,7 +1425,7 @@
     tabs();
     icons();
     if (
-      !/\/(game|player|players|competition|account|admin|login)\.html$/.test(
+      !/\/(game|player|players|competition|competitions|account|admin|login)\.html$/.test(
         location.pathname,
       )
     ) {

@@ -83,13 +83,31 @@ test("organizers can drag teams into groups and divisions before the draw and re
   await leagueBoard.getByLabel("Wild cards per conference").fill("0");
   await leagueBoard.getByLabel("In division", { exact: true }).fill("1");
   await leagueBoard.getByLabel("Other conference", { exact: true }).fill("0");
-  await leagueBoard.getByLabel("New division name").fill("West");
-  await leagueBoard.getByRole("button", { name: "Add division", exact: true }).click();
+  // A new division is named in place.
+  await leagueBoard.getByRole("button", { name: "Add division to AFC" }).click();
+  const added = leagueBoard.getByLabel("Division name, AFC · New division", { exact: true });
+  await added.fill("West");
+  await added.press("Enter");
   await card(leagueBoard, first).locator("strong").dragTo(lane(leagueBoard, "AFC · West"));
   await card(leagueBoard, second).getByRole("combobox").selectOption({ label: "AFC · West" });
   await card(leagueBoard, third).getByRole("combobox").selectOption({ label: "NFC · North" });
+  // A division with teams cannot be removed; an empty one can.
+  assert(await leagueBoard.getByRole("button", { name: /^Remove AFC · West/ }).isDisabled());
+  await leagueBoard.getByRole("button", { name: "Remove AFC · North", exact: true }).click();
+  await lane(leagueBoard, "AFC · North").waitFor({ state: "detached" });
+  // Renaming keeps every team in the division, and a duplicate name is refused.
+  const north = leagueBoard.getByLabel("Division name, NFC · North", { exact: true });
+  await north.fill("Sonnet");
+  await north.press("Enter");
+  await lane(leagueBoard, "NFC · Sonnet").waitFor();
+  await leagueBoard.getByRole("button", { name: "Add division to NFC" }).click();
+  const extra = leagueBoard.getByLabel("Division name, NFC · New division", { exact: true });
+  await extra.fill("Sonnet");
+  await extra.press("Enter");
+  assert.match(await extra.evaluate((input) => input.validationMessage), /already a division/);
+  await leagueBoard.getByRole("button", { name: "Remove NFC · New division", exact: true }).click();
   await save(leagueBoard);
   const layout = (await call(`competitions/${league.id}`, undefined, "GET")).settings.conferenceLayout;
   assert.deepEqual(layout.conferences.map(({ divisions }) => divisions),
-    [[{ name: "West", entries: [first, second] }], [{ name: "North", entries: [third, fourth] }]]);
+    [[{ name: "West", entries: [first, second] }], [{ name: "Sonnet", entries: [third, fourth] }]]);
 });
