@@ -257,9 +257,8 @@ test("competition chances, confirmed overlays, extra qualifiers and separate cro
     assert.equal(await page.locator("#cp-fixtures").isVisible(), true);
     assert.equal(await outlook.isVisible(), false);
     if (width !== 1440) assert.equal(await viewPicker.inputValue(), "fixtures");
-    await openSection("Playoffs");
-    assert.equal(await page.locator("#cp-playoffs").isVisible(), true);
-    assert.equal(await page.locator("#cp-fixtures").isVisible(), false);
+    // Playoff fixtures sit with the rest of the fixtures rather than a tab of their own.
+    assert.equal(await page.getByRole("tab", { name: "Playoffs", exact: true }).count(), 0);
     await visit(`/competition.html?game=eafc27&id=${extra.id}&view=table`);
     const [groupA, groupB] = await page.locator(".standings-section")
       .evaluateAll((sections) => sections.map((section) => section.getBoundingClientRect().toJSON()));

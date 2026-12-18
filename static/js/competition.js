@@ -117,22 +117,21 @@ APP.run(async () => {
     "afterbegin",
     '<button type="button" role="tab" id="ct-overview" aria-controls="cp-overview" aria-selected="false" tabindex="-1">Overview</button>',
   );
-  $("#ct-fixtures").insertAdjacentHTML(
+  $("#ct-table").insertAdjacentHTML(
     "afterend",
-    '<button type="button" role="tab" id="ct-playoffs" aria-controls="cp-playoffs" aria-selected="false" tabindex="-1" hidden>Playoffs</button>',
+    '<button type="button" role="tab" id="ct-outlook" aria-controls="cp-outlook" aria-selected="false" tabindex="-1" hidden>Playoff picture</button>',
   );
   text("#ct-table", "Standings");
   $("#cp-table").insertAdjacentHTML(
     "beforebegin",
     '<div id="cp-overview" role="tabpanel" aria-labelledby="ct-overview" hidden><div class="competition-recap"></div><div class="competition-highlights"></div><div class="competition-overview-grid" data-overview-summary></div></div>',
   );
-  bracketPanel.insertAdjacentHTML(
-    "beforebegin",
-    '<section class="panel" id="cp-playoffs" role="tabpanel" aria-labelledby="ct-playoffs" hidden><div class="panel-head"><h2>Playoff fixtures &amp; results</h2></div></section>',
+  $("#cp-table").insertAdjacentHTML(
+    "afterend",
+    '<div id="cp-outlook" class="competition-outlook-panel" role="tabpanel" aria-labelledby="ct-outlook" hidden></div>',
   );
   bracketPanel.before(bracketAnchor);
   const overviewPanel = $("#cp-overview");
-  const playoffsPanel = $("#cp-playoffs");
   const fixturesPanel = $("#cp-fixtures");
   const selectedSection = () =>
     $("[aria-selected=true]", competitionTabs).id.slice(3);
@@ -156,20 +155,11 @@ APP.run(async () => {
     }
     const fixtureGroups = $("#fixture-groups");
     if (!fixtureGroups) return;
-    const playoffs = section === "playoffs";
-    const fixturePanel = playoffs ? playoffsPanel : fixturesPanel;
-    if (fixtureGroups.parentElement !== fixturePanel)
-      fixturePanel.append(fixtureGroups);
-    const separatePlayoffs = !$("#ct-playoffs").hidden;
-    for (const day of $$("[data-fixture-phase]", fixtureGroups)) {
-      const isPlayoffDay = day.dataset.fixturePhase === "playoffs";
-      day.hidden = separatePlayoffs && isPlayoffDay !== playoffs;
-    }
+    if (fixtureGroups.parentElement !== fixturesPanel)
+      fixturesPanel.append(fixtureGroups);
     const empty = $("[data-fixtures-empty]", fixtureGroups);
     empty.hidden = !!$(".fixture-day:not([hidden])", fixtureGroups);
-    empty.textContent = playoffs
-      ? "Playoff fixtures appear after qualification."
-      : "Fixtures appear after the draw.";
+    empty.textContent = "Fixtures appear after the draw.";
     return showPredictions();
   }
   UI.tabs(competitionTabs.parentElement);
@@ -497,7 +487,8 @@ APP.run(async () => {
     $("#ct-table").hidden = c.kind === "knockout";
     if (c.kind === "knockout") $("#cp-table").hidden = true;
     $("#ct-bracket").hidden = c.kind === "league" && !c.settings.playoffs;
-    $("#ct-playoffs").hidden = c.kind === "knockout" || $("#ct-bracket").hidden;
+    $("#ct-outlook").hidden = c.kind !== "league";
+    text("#ct-outlook", c.settings.playoffs ? "Playoff picture" : "Title race");
     text(
       "#bracket-heading",
       c.kind === "league" ? "Playoff bracket" : "Knockout bracket",
@@ -623,9 +614,7 @@ APP.run(async () => {
               ? 1
               : a.round - b.round || a.id - b.id;
       });
-    const overviewFixtures = orderedFixtures.filter(
-      (f) => $("#ct-playoffs").hidden || !isKnockout(f),
-    );
+    const overviewFixtures = orderedFixtures;
     const upcoming = overviewFixtures
       .filter((f) => f.status === "ready")
       .slice(0, 3);

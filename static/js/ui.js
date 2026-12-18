@@ -1180,7 +1180,7 @@
     const appearance = document.createElement("link");
     appearance.rel = "stylesheet";
     appearance.href =
-      "css/appearance.css?v=site-directories";
+      "css/appearance.css?v=playoff-chances";
     await new Promise((resolve, reject) => {
       appearance.onload = resolve;
       appearance.onerror = () =>

@@ -1555,3 +1555,38 @@ label.prediction-choice { cursor: pointer; }
 .picture-name .avatar, .picture-champion .avatar:not(.picture-face .avatar) { display: none; }
 .picture-name .player-cell, .picture-champion .player-cell { gap: 0; }
 .picture-role::before { content: "·"; margin-right: 8px; }
+/* The number of open races varies, so the odds grid sizes itself to them. */
+.picture-odds { grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
+.picture-columns, .picture-row { grid-template-columns: 26px 46px minmax(0, 1fr) minmax(0, calc(var(--odds-w, 72px) * 3)); }
+.picture-columns .picture-odds span { font-size: .66rem; line-height: 1.2; overflow-wrap: anywhere; }
+.competition-outlook-panel { display: grid; gap: 20px; }
+.competition-outlook-panel[hidden] { display: none; }
+.playoff-chances-table th:not(:first-child), .playoff-chances-table td:not(:first-child) { text-align: center; width: 1%; min-width: 76px; }
+.playoff-chances-table .picture-odd { min-height: 34px; padding: 0 8px; }
+.playoff-chances-table tr[data-out="true"] td { color: var(--muted); }
+.playoff-chances-team { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.playoff-chances-team > span:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-weight: 700; }
+.playoff-chances-team .picture-face { width: 36px; height: 36px; border-width: 2px; }
+.playoff-chances-team .avatar:not(.picture-face .avatar) { display: none; }
+.playoff-chances-team .player-cell { gap: 0; }
+@media (max-width: 650px) {
+  .picture-columns, .picture-row { grid-template-columns: 24px 44px minmax(0, 1fr); }
+  .playoff-chances-table th:not(:first-child), .playoff-chances-table td:not(:first-child) { min-width: 64px; }
+  .playoff-chances-team .picture-face { width: 30px; height: 30px; }
+}
+.picture-card[data-odds="0"] .picture-row { grid-template-columns: 26px 46px minmax(0, 1fr); }
+.playoff-chances-table td:not(:first-child) .picture-odd { width: 76px; margin: 0 auto; }
+@media (max-width: 650px) { .playoff-chances-table td:not(:first-child) .picture-odd { width: 56px; } }
+.playoff-chances-table abbr { text-decoration: none; }
+.playoff-chances-table .round-short { display: none; }
+@media (max-width: 650px) {
+  .playoff-chances-table .round-long { display: none; }
+  .playoff-chances-table .round-short { display: inline; }
+  .playoff-chances-table th:not(:first-child), .playoff-chances-table td:not(:first-child) { min-width: 0; padding-left: 2px; padding-right: 2px; }
+  .playoff-chances-table td:not(:first-child) .picture-odd { width: 48px; padding: 0; }
+  .playoff-chances-table td:first-child, .playoff-chances-table th:first-child { padding-left: 12px; }
+  .playoff-chances-team { gap: 8px; }
+  .playoff-chances-team > span:last-child { font-size: .86rem; }
+}
+.playoff-chances-table { min-width: 0; width: 100%; }
+.playoff-chances .competition-outlook-scroll { max-height: none; }

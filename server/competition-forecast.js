@@ -282,7 +282,8 @@ function simulate(c, ratings, football, drawRate, random) {
       random,
     );
   let selected = [],
-    conferenceSeeds;
+    conferenceSeeds,
+    divisionSeeds;
   if (c.kind !== "knockout") {
     // Simulated equal rows use fair lots; actual qualification remains pending.
     const loose = Object.fromEntries(
@@ -351,6 +352,11 @@ function simulate(c, ratings, football, drawRate, random) {
     const plan = qualificationPlan(c, loose, simulatedDecisions);
     selected = plan.direct;
     conferenceSeeds = plan.conferenceSeeds;
+    // Published seeds fix the bracket, but division titles still follow the table.
+    divisionSeeds = plan.conferenceSeeds ||
+      (c.settings.conferenceLayout && c.kind === "league"
+        ? qualificationPlan(c, loose, simulatedDecisions, { useFixedSeeds: false }).conferenceSeeds
+        : undefined);
     if (effectiveExtra(c)) {
       const cross = crossGroupTable(
         plan.extraTable,
@@ -366,7 +372,7 @@ function simulate(c, ratings, football, drawRate, random) {
     }
   }
   if (c.kind === "league" && !c.settings.playoffs)
-    return { champion: c.champion || selected[0], selected: [], next: [], conferenceSeeds };
+    return { champion: c.champion || selected[0], selected: [], next: [], divisionSeeds };
   let fs = c.fixtures.filter(knockout);
   if (!fs.length)
     fs = hypotheticalBracket(
@@ -379,7 +385,9 @@ function simulate(c, ratings, football, drawRate, random) {
     next = [];
   let champion = null,
     step = 0;
-  const reached = new Map();
+  const reached = new Map(),
+    // Winners-bracket wins, byes included: the depth each entrant reached.
+    wins = new Map();
   for (let pass = 0; pass < 32; pass++) {
     let changed = false;
     for (const original of fs) {
@@ -419,6 +427,8 @@ function simulate(c, ratings, football, drawRate, random) {
         step++;
         for (const entry of [sample.a, sample.b].filter(Boolean))
           reached.set(entry, step + (entry === sample.winner ? 0.5 : 0));
+        if (sample.winner && !["L", "G"].includes(sample.pool))
+          wins.set(sample.winner, (wins.get(sample.winner) || 0) + 1);
       }
       changed = true;
       if (sample.status !== "cancelled" && sample.pool !== "P")
@@ -429,9 +439,17 @@ function simulate(c, ratings, football, drawRate, random) {
   champion = c.champion || champion;
   if (champion) reached.set(champion, Infinity);
   // A conference's champion is whichever of its seeds goes furthest in the bracket.
-  const conferenceChampions = (conferenceSeeds || []).map((ids) =>
+  // Published seeds name the real playoff field, which may differ from the table.
+  const layout = c.settings.conferenceLayout,
+    field = layout?.playoffSeeds
+      ? layout.conferences.map((conf) => {
+          const members = new Set(conf.divisions.flatMap((d) => d.entries));
+          return layout.playoffSeeds.filter((id) => members.has(id));
+        })
+      : divisionSeeds;
+  const conferenceChampions = (field || []).map((ids) =>
     ids.reduce((best, id) => ((reached.get(id) ?? 0) > (reached.get(best) ?? 0) ? id : best), null));
-  return { champion, selected, next, conferenceSeeds, conferenceChampions };
+  return { champion, selected, next, divisionSeeds, conferenceChampions, wins };
 }
 function proofGroup(c, rows, fixtures, football, unknown = new Map()) {
   const remaining = fixtures.filter((f) => !terminal(f)),
@@ -650,7 +668,13 @@ export function competitionForecast(
     for (const id of simulation.next)
       if (counts.has(id)) counts.get(id).next_round++;
     const layout = c.settings.conferenceLayout;
-    (simulation.conferenceSeeds || []).forEach((ids, i) => {
+    for (const [id, n] of simulation.wins || []) {
+      const row = counts.get(id);
+      if (!row) continue;
+      row.wins ||= [];
+      for (let k = 0; k < n; k++) row.wins[k] = (row.wins[k] || 0) + 1;
+    }
+    (simulation.divisionSeeds || []).forEach((ids, i) => {
       const divisions = layout?.conferences[i]?.divisions.length ?? 0;
       ids.slice(0, divisions).forEach((id, seed) => {
         const row = counts.get(id);
@@ -666,6 +690,16 @@ export function competitionForecast(
   for (const row of rows)
     for (const key of ["division", "top_seed", "conference"])
       row[key] = conferenceOdds ? row[key] / iterations : null;
+  // reach[k]: the chance of winning at least k+1 playoff rounds; the last one is the title.
+  // Double elimination has no fixed round count, so it shows the title only.
+  const playoffRounds = c.settings.elimination === "double" ? 0
+    : Math.max(0, ...rows.map((row) => row.wins?.length || 0));
+  for (const row of rows) {
+    row.reach = playoffRounds
+      ? Array.from({ length: playoffRounds }, (_, k) => (row.wins?.[k] || 0) / iterations)
+      : null;
+    delete row.wins;
+  }
   const proofs = new Map(),
     poolFor = new Map();
   // Rotation teams all play the same number of games, so a team's unreleased
@@ -849,6 +883,14 @@ export function competitionForecast(
   // Sampling sums to one; eliminating impossible outcomes must not create drift.
   const sum = rows.reduce((n, r) => n + r.title, 0);
   if (sum > 0) for (const row of rows) row.title /= sum;
+  // Keep the round chances consistent with the final title chance: reaching a
+  // later round is never likelier than reaching an earlier one.
+  for (const row of rows) {
+    if (!row.reach) continue;
+    row.reach[row.reach.length - 1] = row.title;
+    for (let k = row.reach.length - 2; k >= 0; k--) row.reach[k] = Math.max(row.reach[k], row.reach[k + 1]);
+    if (row.status === "eliminated" && !row.reach.some(Boolean)) row.reach = row.reach.map(() => 0);
+  }
   return {
     available: true,
     iterations,
