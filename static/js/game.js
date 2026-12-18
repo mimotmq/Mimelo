@@ -228,7 +228,7 @@ APP.run(async () => {
       panel.querySelector(".table-wrap").replaceWith(tables);
     }
     const doublesTables = $("#panel-doubles .ranking-tables");
-    const markup = (format) => `<section class="ranking-format-table" data-format="${format}"><div class="table-wrap"><table class="game-ranking-table"><thead><tr><th>#</th><th>Player</th><th>Elo</th><th>Peak</th><th title="${g.kind === "fc" ? "Wins–draws–losses" : "Wins–losses"}">Record</th></tr></thead><tbody${format === "singles" ? ' id="elo-body"' : ""}></tbody></table></div></section>`;
+    const markup = (format) => `<section class="ranking-format-table" data-format="${format}"><div class="table-wrap"><table class="game-ranking-table"><thead><tr><th>#</th><th>Player</th><th>Elo</th><th>Peak</th><th title="${g.kind === "fc" ? "Wins–draws–losses" : g.kind === "madden" ? "Wins–losses–ties" : "Wins–losses"}">Record</th></tr></thead><tbody${format === "singles" ? ' id="elo-body"' : ""}></tbody></table></div></section>`;
     tables.innerHTML = markup("singles");
     doublesTables.innerHTML = hasDoubles ? markup("doubles") : "";
     const loaders = formats.map((format) => {
@@ -239,7 +239,7 @@ APP.run(async () => {
         const result = await APP.api(`games/${APP.slug}/rankings?format=${format}&offset=${offset}&${rankingsParams()}`);
         if (current !== request || !section.isConnected) return;
         $("tbody", section).innerHTML = result.rows.map((p) =>
-          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}</td></tr>`
+          `<tr class="game-ranking-row"><td data-label="Rank">${p.rank}</td><td>${UI.playerLink(p)}</td><td class="num" data-label="Elo">${UI.elo(p)}</td><td data-label="Peak">${UI.peak(p)}</td><td data-label="Record">${g.kind === "madden" ? `${p.w || 0}-${p.l || 0}${p.d ? `-${p.d}` : ""}` : `${p.w || 0}-${g.kind === "fc" ? `${p.d || 0}-` : ""}${p.l || 0}`}</td></tr>`
         ).join("") || '<tr><td colspan="5">No ratings match the filters.</td></tr>';
         UI.pager(section, result, (page) => load(page).catch((e) => UI.toast(e.message)));
       };
@@ -520,7 +520,8 @@ APP.run(async () => {
       });
     }
     text("#record-title", editing ? "Correct result" : "Record a result");
-    const setsGame = g.kind !== "fc";
+    const setsGame = !APP.kinds.isTeamKind(g.kind);
+    const madden = g.kind === "madden";
     const aggregate =
       !setsGame && !!(fixed?.f?.aggregate || editing?.score.legScores);
     let footballScore;
@@ -764,12 +765,38 @@ APP.run(async () => {
       $("#r-s2").value = aggregate
         ? (editing?.score.legScores?.[0]?.b ?? "")
         : (editing?.score.b ?? 0);
-      $("#r-aet").checked = !!editing?.score.aet;
-      $("#r-pens").checked = !!editing?.score.pens;
-      $("#r-pen1").value = editing?.score.pens?.[0] ?? 0;
-      $("#r-pen2").value = editing?.score.pens?.[1] ?? 0;
-      $("#r-red1").value = editing?.score.redCards?.[0] ?? 0;
-      $("#r-red2").value = editing?.score.redCards?.[1] ?? 0;
+      $("#r-aet").checked = !!(madden ? editing?.score.ot : editing?.score.aet);
+      if (madden) {
+        // Madden records a final score and overtime; no shootouts or cards.
+        text("#r-aet + .check-copy b", "Went to overtime");
+        $("#r-pens").closest("label").remove();
+        $("#pens-fields").remove();
+        const cards = $("#r-red1").closest(".form-grid");
+        cards.previousElementSibling.remove();
+        cards.remove();
+        for (const id of ["#r-s1", "#r-s2"]) $(id).max = "199";
+      }
+      footballScore = madden
+        ? () => {
+            const a = $("#r-s1").valueAsNumber,
+              b = $("#r-s2").valueAsNumber;
+            return {
+              a,
+              b,
+              complete: [a, b].every((points) => Number.isInteger(points) && points >= 0 && points <= 199),
+              teamA: Number($("#r-club1").value),
+              teamB: Number($("#r-club2").value),
+              ot: $("#r-aet").checked,
+            };
+          }
+        : null;
+      if (!madden) $("#r-pens").checked = !!editing?.score.pens;
+      if (!madden) {
+        $("#r-pen1").value = editing?.score.pens?.[0] ?? 0;
+        $("#r-pen2").value = editing?.score.pens?.[1] ?? 0;
+        $("#r-red1").value = editing?.score.redCards?.[0] ?? 0;
+        $("#r-red2").value = editing?.score.redCards?.[1] ?? 0;
+      }
       const aggregateTie = aggregate ? document.createElement("p") : null;
       if (aggregateTie) {
         aggregateTie.className = "hint";
@@ -778,7 +805,7 @@ APP.run(async () => {
         aggregateTie.hidden = true;
         $("#r-pens").closest("label").before(aggregateTie);
       }
-      footballScore = () => {
+      footballScore ||= () => {
         const scorePair = (a, b) => [$(a).valueAsNumber, $(b).valueAsNumber];
         const first = scorePair("#r-s1", "#r-s2");
         const second = aggregate
@@ -887,7 +914,7 @@ APP.run(async () => {
           text(
             "#team-btn" + (side + 1) + "-meta",
             t
-              ? `${t.league} · ${t.overall ?? "Missing"} overall`
+              ? `${madden ? APP.kinds.categoryLabel(t.gender) : t.league} · ${t.overall ?? "Missing"} overall`
               : "Overall required for Elo",
           );
           paintTeam($("#team-btn" + (side + 1)), t);
@@ -942,7 +969,7 @@ APP.run(async () => {
     text("#sum-elo-note", "Complete the score to estimate the rating change.");
     text(
       ".elo-projection-head span:last-child",
-      g.kind === "fc"
+      !setsGame
         ? "Adaptive K · team overall included"
         : "Adaptive K · margin included",
     );
@@ -1059,7 +1086,7 @@ APP.run(async () => {
         if (body.sides.flat().some((x) => !x))
           throw new Error("Choose all participants.");
         if (editing) {
-          if (aggregate || g.kind === "fc") body.edit = editing.id;
+          if (aggregate || !setsGame) body.edit = editing.id;
           if (!aggregate) delete body.fixture;
         }
         const result = await APP.api(`games/${APP.slug}/preview`, body);
@@ -1200,7 +1227,7 @@ APP.run(async () => {
           team: APP.teams.get(Number($("#r-club" + number).value)),
         }));
         showTeamSelector(dialog, {
-          catalog, sides: pickerSides, focusSide: side - 1, flagFor: teamFlag,
+          catalog, sides: pickerSides, focusSide: side - 1, flagFor: teamFlag, kind: g.kind,
           apply: (teams) => {
             teams.forEach((team, index) => teamSetters[index](team));
             preview();

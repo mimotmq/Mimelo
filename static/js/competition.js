@@ -19,6 +19,8 @@ APP.run(async () => {
   const fixtureScoreMarkup = (f, value) =>
     APP.game.kind === "fc" && f.score?.aet && !f.score?.pens && f.match_id && !f.forfeit
       ? esc(value).replace("–", '<span class="fc-score-separator">–<small class="fc-extra-time">a.e.t.</small></span>').replace(" a.e.t.", "")
+      : APP.game.kind === "madden" && f.score?.ot && f.match_id && !f.forfeit
+      ? esc(value).replace("–", '<span class="fc-score-separator">–<small class="fc-extra-time">OT</small></span>')
       : esc(value);
   const { isBracketFixture, bracketSeeds } = await import("./bracket-picks.js");
   const leagueDate = (timestamp) => new Intl.DateTimeFormat(undefined, {
@@ -980,12 +982,12 @@ APP.run(async () => {
       c.kind === "knockout";
     text(
       "#rules-points-title",
-      APP.game.kind === "fc" ? "Points" : "Win / loss",
+      APP.kinds.hasDraws(APP.game.kind) ? "Points" : "Win / loss",
     );
     text(
       "#rules-points-copy",
-      (APP.game.kind === "fc"
-        ? "Win 3 · Draw 1 · Loss 0. "
+      (APP.kinds.hasDraws(APP.game.kind)
+        ? `Win 3 · ${APP.kinds.drawName(APP.game.kind)} 1 · Loss 0. `
         : "Standings are based on wins and losses. ") +
         "Tiebreak order: " +
         (c.settings.tieBreaks
@@ -1040,7 +1042,7 @@ APP.run(async () => {
   }
   async function management() {
     $("#edit-round-lengths")?.remove();
-    if (c.canManage && c.state === "active" && APP.game.kind !== "fc" &&
+    if (c.canManage && c.state === "active" && !APP.kinds.isTeamKind(APP.game.kind) &&
         c.fixtures.some((f) => !f.match_id && !["completed", "cancelled", "bye"].includes(f.status))) {
       const header = $("#cp-rules .panel-head");
       header.insertAdjacentHTML(
@@ -1615,7 +1617,7 @@ APP.run(async () => {
           "pickleball",
         ].includes(APP.game.kind);
         $("#field-bestOf", ruleDialog).closest(".field").hidden =
-          APP.game.kind === "fc";
+          APP.kinds.isTeamKind(APP.game.kind);
         const matchTiebreak = $('[name="matchTiebreak"]', ruleDialog);
         if (matchTiebreak)
           matchTiebreak.closest("label").hidden =

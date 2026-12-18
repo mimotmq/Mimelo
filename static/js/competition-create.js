@@ -168,7 +168,7 @@ APP.run(async () => {
   );
   moveField("#field-competition-best", scoring);
   $("#field-competition-best").closest(".field").hidden =
-    APP.game.kind === "fc";
+    APP.kinds.isTeamKind(APP.game.kind);
   if ($("#field-competition-target"))
     moveField("#field-competition-target", scoring);
   if (pickleball) {

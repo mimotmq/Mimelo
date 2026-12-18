@@ -10,7 +10,7 @@ export function tiebreakLabels(kind) {
   const catalog = statCatalog(kind);
   return {
     head_to_head: "Head-to-head",
-    points: kind === "fc" ? "Standings points" : "Match wins",
+    points: kind === "fc" || kind === "madden" ? "Standings points" : "Match wins",
     ...Object.fromEntries(
       Object.entries(catalog).map(([key, [, label]]) => [key, label]),
     ),
@@ -35,7 +35,7 @@ export function mountColumnEditor(root, c, rows = []) {
       w: 2,
       d: 0,
       l: 1,
-      points: kind === "fc" ? 6 : 2,
+      points: kind === "fc" || kind === "madden" ? 6 : 2,
       for: 5,
       against: 3,
       difference: 2,
@@ -260,7 +260,7 @@ export function mountBestOfEditor(root, { values = {}, fixtures } = {}) {
     active = nextActive;
     options = nextOptions;
     fallback = Number(defaultBestOf) || 3;
-    visible = gameKind !== "fc";
+    visible = gameKind !== "fc" && gameKind !== "madden";
     doubleElimination = double;
     const nextSignature = JSON.stringify([active, options, fallback, visible, double]);
     if (signature !== nextSignature) {

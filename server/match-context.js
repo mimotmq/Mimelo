@@ -1,4 +1,5 @@
 import { json } from "./db.js";
+import { hasDraws, teamStrength, KIND_RULES } from "../static/js/game-kinds.js";
 import { getCompetition, standings, standingsNamesFor } from "./competitions.js";
 import { playerNameFor } from "./profile.js";
 import { ESTABLISHED_MATCHES } from "./ratings.js";
@@ -75,11 +76,10 @@ function form(db, match, ids, viewer) {
     .reverse();
 }
 export function matchOdds(db, game, sides, kind, { match, overalls } = {}) {
-  const strength =
-    kind === "fc" && overalls ? (overalls[0] - overalls[1]) * 20 : 0;
+  const strength = teamStrength(kind, overalls);
   const difference = sides[0].elo - sides[1].elo + strength;
   const x = Math.max(-60, Math.min(60, (difference * Math.LN10) / 400));
-  if (kind !== "fc") {
+  if (!hasDraws(kind)) {
     const a = Math.exp(x / 2),
       b = Math.exp(-x / 2),
       total = a + b;
@@ -98,8 +98,10 @@ export function matchOdds(db, game, sides, kind, { match, overalls } = {}) {
       `SELECT COUNT(*) total,COALESCE(SUM(m.outcome=0.5),0) draws FROM matches m WHERE m.game=? AND m.status='accepted' AND m.forfeit=0${match ? " AND " + earlier(match) : ""}`,
     )
     .get(game, ...(match ? cutoff(match) : []));
-  // Ten equivalent prior matches anchor a new book at the chosen 20% draw rate.
-  const drawRate = (history.draws + 2) / (history.total + 10);
+  // Ten equivalent prior matches anchor a new book at the game's draw rate
+  // (20% for EA FC, 2% for Madden).
+  const drawRate =
+    (history.draws + 10 * KIND_RULES[kind].drawPrior) / (history.total + 10);
   const tieWeight = (2 * drawRate) / (1 - drawRate);
   const a = Math.exp(x / 2),
     b = Math.exp(-x / 2),

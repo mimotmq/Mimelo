@@ -7,6 +7,7 @@ import JSZip from "jszip";
 import { parse } from "csv-parse/sync";
 import sharp from "sharp";
 import { assert, audit } from "./db.js";
+import { isTeamKind } from "../static/js/game-kinds.js";
 
 const require = createRequire(import.meta.url);
 const MB = 1024 * 1024;
@@ -289,8 +290,8 @@ export function registerBadgeImport(app, { db, uploads, game, gameAdmin }) {
   function authorize(req) {
     const user = gameAdmin(req, req.params.game);
     assert(
-      game(req.params.game).kind === "fc",
-      "Badge imports are for EA FC teams.",
+      isTeamKind(game(req.params.game).kind),
+      "Badge imports are for games with team catalogs.",
     );
     return user;
   }

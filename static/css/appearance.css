@@ -206,6 +206,10 @@ img.directory-avatar {
     --accent: #e58da2;
     --accent-hover: #efa8b9;
   }
+  :root body[data-game="madden27"] {
+    --accent: #79c49c;
+    --accent-hover: #96d3b2;
+  }
   :root body[data-game="pickleball"] {
     --accent: #85cbd3;
     --accent-hover: #a5dce1;
@@ -252,6 +256,23 @@ img.directory-avatar {
 th { font-size: .75rem; letter-spacing: .08em; }
 .bracket-node.champion::before, .tennis-score-head { font-size: .7rem; }
 
+/* Madden NFL 27: field green with a gridiron gold accent. */
+body[data-game="madden27"] {
+  --accent: #0b5d3b;
+  --accent-hover: #094c30;
+  --accent-soft: #e2f1e9;
+  --on-accent: #fff;
+  --game-soft: #e2f1e9;
+}
+.game-card[data-tone="madden"] { --tone-bg: #0e1a2e; --tone-ink: #f4f7fc; --tone-accent: #d9a43a; --tone-muted: #b7c3d6; }
+.monogram[data-tone="madden"] { background: #e2f1e9; color: #0b5d3b; }
+.directory-game-dot[data-game="madden27"] { background: #0b5d3b; }
+.recent-result[data-game="madden27"] { --recent-tint: #1d2c44; }
+/* The Madden wordmark is navy for light surfaces; dark ones get the white original. */
+.recent-result img[src$="madden-27.webp"] { content: url("../assets/brand/madden-27-white.webp"); }
+@media (prefers-color-scheme: dark) {
+  img[src$="madden-27.webp"] { content: url("../assets/brand/madden-27-white.webp"); }
+}
 
 /* Gameweek 7 court sheet */
 .court-wave { margin-top: 16px; }

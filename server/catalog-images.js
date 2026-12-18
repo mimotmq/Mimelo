@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { assert, fail, page, audit } from "./db.js";
+import { isTeamKind } from "../static/js/game-kinds.js";
+import { MADDEN_GAME, maddenLogo } from "./madden-catalog.js";
 
 export const smashCatalog = JSON.parse(
   readFileSync(new URL("../static/catalogs/smash.json", import.meta.url)),
@@ -27,7 +29,10 @@ export function catalogImage(db, game, kind, key) {
     const team = db
       .prepare("SELECT code,gender FROM teams WHERE game=? AND code=?")
       .get(game, String(key));
-    return team ? teamBadge(db, team)?.image || null : null;
+    if (!team) return null;
+    // An uploaded badge wins; Madden falls back to its bundled logos.
+    return teamBadge(db, team)?.image ||
+      (game === MADDEN_GAME ? maddenLogo(team.code) : null);
   }
   return (
     db
@@ -111,7 +116,7 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
   function validateKind(slug, kind) {
     const g = game(slug);
     assert(
-      (g.kind === "fc" && kind === "team") ||
+      (isTeamKind(g.kind) && kind === "team") ||
         (g.kind === "smash" && ["fighter", "stage"].includes(kind)),
       "Choose a team badge, Smash character icon, or Smash stage photo for this game.",
     );
@@ -159,13 +164,14 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
     return {
       rows: rows.map((item) => {
         const key = String(kind === "team" ? item.code : item.id);
+        const badge = kind === "team" && teamBadge(db, item);
         return kind === "team"
           ? {
               ...item,
               key,
               badge_id: null,
-              image: null,
-              ...teamBadge(db, item),
+              image: slug === MADDEN_GAME ? maddenLogo(item.code) : null,
+              ...badge,
             }
           : { ...withSmashImage(db, kind, item), key };
       }),

@@ -5,13 +5,15 @@ import { assert, audit, integer, organizer } from "./db.js";
 import { token } from "./auth.js";
 import { getCompetition } from "./competitions.js";
 import { MATCH_PHOTO_SLOTS } from "../static/js/match-photo-slots.js";
+import { isTeamKind, KIND_RULES } from "../static/js/game-kinds.js";
 
 export function matchPhotoSlots(match, kind) {
   if (match.status !== "accepted" || match.forfeit || (match.winner !== 0 && match.winner !== 1))
     return ["neutral", "neutral"];
   const winner = match.winner;
-  let blowout = kind === "fc" && Math.abs(match.a_score - match.b_score) >= 3;
-  if (kind !== "fc") {
+  let blowout = isTeamKind(kind) &&
+    Math.abs(match.a_score - match.b_score) >= KIND_RULES[kind].blowout;
+  if (!isTeamKind(kind)) {
     const games = match.score?.games || [];
     const scores = games.filter((game) => !game.matchTiebreak);
     const sweep = games.length && games.every((game) =>

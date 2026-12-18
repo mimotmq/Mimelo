@@ -1,14 +1,21 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { seedMaddenCatalog } from "./madden-catalog.js";
 export const games = [
   ["eafc27", "EA FC 27", "fc", "ea-fc-27.png"],
+  ["madden27", "Madden NFL 27", "madden", "madden-27.webp"],
   ["tennis", "Tennis", "tennis", "tennis-logo.png"],
   ["tt", "Table tennis", "tt", "tt-logo.png"],
   ["smash", "Super Smash Bros.", "smash", "smash-logo.png"],
   ["pickleball", "Pickleball", "pickleball", "pickleball.svg"],
 ];
-export const DOUBLES_KINDS = ["tennis", "smash", "pickleball", "fc"];
+export const DOUBLES_KINDS = ["tennis", "smash", "pickleball", "fc", "madden"];
+// Listing order for games, independent of when each row was first inserted.
+export const gameOrder = (slug) => {
+  const index = games.findIndex(([s]) => s === slug);
+  return index < 0 ? games.length : index;
+};
 export const supportsDoubles = (kind) => DOUBLES_KINDS.includes(kind);
 export const weights = {
   friendly: 0.8,
@@ -229,6 +236,7 @@ export function openDb(path) {
     )
     SELECT id,ROW_NUMBER() OVER (ORDER BY group_start,grp,
       duration_minutes IS NULL,duration_minutes,submitted,id) AS position FROM grouped`);
+  seedMaddenCatalog(db);
   return db;
 }
 export const json = (v, fallback = {}) => {

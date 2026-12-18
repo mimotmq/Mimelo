@@ -1,9 +1,12 @@
+import { teamCategories, categoryLabel } from "./game-kinds.js";
+
 export function removeTeams(slug, onRemoved, team) {
   const { $, esc, select } = UI;
+  const categories = teamCategories(APP.games.find((g) => g.slug === slug)?.kind || "fc");
   const dialog = UI.dialog(team ? "Remove team" : "Remove teams", `
     <form class="settings-form">
       <p>Removed teams disappear from the catalog and new match pickers. Existing matches keep their teams.</p>
-      ${select("Category", "removal-category", [["men", "Men"], ["women", "Women"]], team?.gender.toLowerCase() || "men")}
+      ${select("Category", "removal-category", categories.map((value) => [value, categoryLabel(value)]), team?.gender.toLowerCase() || categories[0])}
       ${team ? `<p>${esc(team.name)} · ${esc(team.code)}</p>` : `
       <div class="field"><label for="team-removal-file">Team removal CSV</label>
         <input id="team-removal-file" type="file" accept=".csv,text/csv" required>

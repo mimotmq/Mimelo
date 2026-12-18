@@ -1,0 +1,277 @@
+{
+  "_comment": "Madden NFL 27 team catalog, seeded into the database on startup. Overalls are EA launch ratings (ea.com Madden NFL 27 Team Ratings, 31 July 2026); admins can change them, and seeding never overwrites a value already stored. All-Time and Pro Bowl overalls are not published: enter them from the team select screen. Logos are bundled in static/assets/madden/<logo>.webp; an uploaded badge overrides the bundled logo.",
+  "franchises": [
+    {
+      "code": "BUF",
+      "name": "Buffalo Bills",
+      "conference": "AFC",
+      "division": "AFC East",
+      "logo": "buf",
+      "overall": 85
+    },
+    {
+      "code": "MIA",
+      "name": "Miami Dolphins",
+      "conference": "AFC",
+      "division": "AFC East",
+      "logo": "mia",
+      "overall": 74
+    },
+    {
+      "code": "NE",
+      "name": "New England Patriots",
+      "conference": "AFC",
+      "division": "AFC East",
+      "logo": "ne",
+      "overall": 87
+    },
+    {
+      "code": "NYJ",
+      "name": "New York Jets",
+      "conference": "AFC",
+      "division": "AFC East",
+      "logo": "nyj",
+      "overall": 77
+    },
+    {
+      "code": "BAL",
+      "name": "Baltimore Ravens",
+      "conference": "AFC",
+      "division": "AFC North",
+      "logo": "bal",
+      "overall": 88
+    },
+    {
+      "code": "CIN",
+      "name": "Cincinnati Bengals",
+      "conference": "AFC",
+      "division": "AFC North",
+      "logo": "cin",
+      "overall": 83
+    },
+    {
+      "code": "CLE",
+      "name": "Cleveland Browns",
+      "conference": "AFC",
+      "division": "AFC North",
+      "logo": "cle",
+      "overall": 78
+    },
+    {
+      "code": "PIT",
+      "name": "Pittsburgh Steelers",
+      "conference": "AFC",
+      "division": "AFC North",
+      "logo": "pit",
+      "overall": 83
+    },
+    {
+      "code": "HOU",
+      "name": "Houston Texans",
+      "conference": "AFC",
+      "division": "AFC South",
+      "logo": "hou",
+      "overall": 82
+    },
+    {
+      "code": "IND",
+      "name": "Indianapolis Colts",
+      "conference": "AFC",
+      "division": "AFC South",
+      "logo": "ind",
+      "overall": 82
+    },
+    {
+      "code": "JAX",
+      "name": "Jacksonville Jaguars",
+      "conference": "AFC",
+      "division": "AFC South",
+      "logo": "jax",
+      "overall": 79
+    },
+    {
+      "code": "TEN",
+      "name": "Tennessee Titans",
+      "conference": "AFC",
+      "division": "AFC South",
+      "logo": "ten",
+      "overall": 76
+    },
+    {
+      "code": "DEN",
+      "name": "Denver Broncos",
+      "conference": "AFC",
+      "division": "AFC West",
+      "logo": "den",
+      "overall": 87
+    },
+    {
+      "code": "KC",
+      "name": "Kansas City Chiefs",
+      "conference": "AFC",
+      "division": "AFC West",
+      "logo": "kc",
+      "overall": 84
+    },
+    {
+      "code": "LV",
+      "name": "Las Vegas Raiders",
+      "conference": "AFC",
+      "division": "AFC West",
+      "logo": "lv",
+      "overall": 77
+    },
+    {
+      "code": "LAC",
+      "name": "Los Angeles Chargers",
+      "conference": "AFC",
+      "division": "AFC West",
+      "logo": "lac",
+      "overall": 82
+    },
+    {
+      "code": "DAL",
+      "name": "Dallas Cowboys",
+      "conference": "NFC",
+      "division": "NFC East",
+      "logo": "dal",
+      "overall": 84
+    },
+    {
+      "code": "NYG",
+      "name": "New York Giants",
+      "conference": "NFC",
+      "division": "NFC East",
+      "logo": "nyg",
+      "overall": 79
+    },
+    {
+      "code": "PHI",
+      "name": "Philadelphia Eagles",
+      "conference": "NFC",
+      "division": "NFC East",
+      "logo": "phi",
+      "overall": 88
+    },
+    {
+      "code": "WSH",
+      "name": "Washington Commanders",
+      "conference": "NFC",
+      "division": "NFC East",
+      "logo": "wsh",
+      "overall": 79
+    },
+    {
+      "code": "CHI",
+      "name": "Chicago Bears",
+      "conference": "NFC",
+      "division": "NFC North",
+      "logo": "chi",
+      "overall": 83
+    },
+    {
+      "code": "DET",
+      "name": "Detroit Lions",
+      "conference": "NFC",
+      "division": "NFC North",
+      "logo": "det",
+      "overall": 86
+    },
+    {
+      "code": "GB",
+      "name": "Green Bay Packers",
+      "conference": "NFC",
+      "division": "NFC North",
+      "logo": "gb",
+      "overall": 81
+    },
+    {
+      "code": "MIN",
+      "name": "Minnesota Vikings",
+      "conference": "NFC",
+      "division": "NFC North",
+      "logo": "min",
+      "overall": 80
+    },
+    {
+      "code": "ATL",
+      "name": "Atlanta Falcons",
+      "conference": "NFC",
+      "division": "NFC South",
+      "logo": "atl",
+      "overall": 81
+    },
+    {
+      "code": "CAR",
+      "name": "Carolina Panthers",
+      "conference": "NFC",
+      "division": "NFC South",
+      "logo": "car",
+      "overall": 80
+    },
+    {
+      "code": "NO",
+      "name": "New Orleans Saints",
+      "conference": "NFC",
+      "division": "NFC South",
+      "logo": "no",
+      "overall": 78
+    },
+    {
+      "code": "TB",
+      "name": "Tampa Bay Buccaneers",
+      "conference": "NFC",
+      "division": "NFC South",
+      "logo": "tb",
+      "overall": 81
+    },
+    {
+      "code": "ARI",
+      "name": "Arizona Cardinals",
+      "conference": "NFC",
+      "division": "NFC West",
+      "logo": "ari",
+      "overall": 76
+    },
+    {
+      "code": "LAR",
+      "name": "Los Angeles Rams",
+      "conference": "NFC",
+      "division": "NFC West",
+      "logo": "lar",
+      "overall": 90
+    },
+    {
+      "code": "SF",
+      "name": "San Francisco 49ers",
+      "conference": "NFC",
+      "division": "NFC West",
+      "logo": "sf",
+      "overall": 85
+    },
+    {
+      "code": "SEA",
+      "name": "Seattle Seahawks",
+      "conference": "NFC",
+      "division": "NFC West",
+      "logo": "sea",
+      "overall": 86
+    }
+  ],
+  "proBowl": [
+    {
+      "code": "AFC",
+      "name": "AFC Pro Bowl",
+      "conference": "AFC",
+      "division": "Pro Bowl",
+      "logo": "afc"
+    },
+    {
+      "code": "NFC",
+      "name": "NFC Pro Bowl",
+      "conference": "NFC",
+      "division": "Pro Bowl",
+      "logo": "nfc"
+    }
+  ]
+}

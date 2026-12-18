@@ -300,7 +300,7 @@ export function renderBracket(container, c, { UI, APP, declareForfeit }) {
   const entries = new Map(c.entries.map((e) => [e.id, e]));
   const seeds = bracketSeeds(c);
   const doubles = c.format === "doubles",
-    fc = APP.game.kind === "fc",
+    fc = APP.kinds.isTeamKind(APP.game.kind),
     racket = ["tennis", "tt", "pickleball"].includes(APP.game.kind);
   const groups =
     c.settings.elimination === "double"

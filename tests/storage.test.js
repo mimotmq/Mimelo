@@ -68,7 +68,7 @@ test("retiring EA FC 26 moves missing clubs, backs up history, and removes only 
   app = await createApp(options);
 
   const response = await app.inject("/api/games");
-  assert.deepEqual(response.json().map(({ slug }) => slug), ["eafc27", "tennis", "tt", "smash", "pickleball"]);
+  assert.deepEqual(response.json().map(({ slug }) => slug), ["eafc27", "madden27", "tennis", "tt", "smash", "pickleball"]);
   for (const path of ["/api/games/eafc26", "/api/teams/eafc26", `/api/matches/${gone.id}`, `/api/competitions/${cup.id}`])
     assert.equal((await app.inject(path)).statusCode, 404);
   for (const [path, query] of [
@@ -270,13 +270,15 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
   for (const table of [
     "players",
     "accounts",
-    "teams",
     "competitions",
     "matches",
     "ratings",
   ])
     assert.equal(app.db.prepare("SELECT COUNT(*) n FROM " + table).get().n, 0);
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM games").get().n, 5);
+  // Only the bundled Madden catalog ships with a fresh book.
+  assert.deepEqual(app.db.prepare("SELECT game,COUNT(*) n FROM teams GROUP BY game").all(),
+    [{ game: "madden27", n: 66 }]);
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM games").get().n, 6);
   register(
     app.db,
     { handle: "storageadmin", name: "Storage Admin" },
@@ -321,13 +323,13 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
     "teams.csv",
     "code,name,overall,nation,league,gender\nA,Alpha,82,England,League,Men\nB,Beta,,France,League,women\n",
   );
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams").get().n, 2);
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams WHERE game='eafc27'").get().n, 2);
   await upload(
     "bad.csv",
     "code,name,overall\nC,Gamma,88\nD,Invalid,500\n",
     400,
   );
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams").get().n, 2);
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams WHERE game='eafc27'").get().n, 2);
   await upload("teams.xlsx", readFileSync(new URL("./fixtures/team-import.xlsx", import.meta.url)));
   await upload("invalid.xlsx", "not a spreadsheet", 400);
   const filtered = await app.inject(
@@ -356,7 +358,7 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
   await app.close();
   app = null;
   app = await createApp({ database, uploads: join(dir, "photos") });
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams").get().n, 3);
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM teams WHERE game='eafc27'").get().n, 3);
   assert.equal(
     (await app.inject({ url: "/api/me", headers })).json().user.handle,
     "storageadmin",
@@ -365,6 +367,6 @@ test("fresh persistent book, atomic CSV/XLSX imports, restart and online backup"
     database: join(dir, "backup.sqlite"),
     uploads: join(dir, "backup-photos"),
   });
-  assert.equal(backup.db.prepare("SELECT COUNT(*) n FROM teams").get().n, 3);
+  assert.equal(backup.db.prepare("SELECT COUNT(*) n FROM teams WHERE game='eafc27'").get().n, 3);
   await backup.close();
 });

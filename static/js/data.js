@@ -55,6 +55,7 @@
       app.games = games;
       app.game = games.find((g) => g.slug === slug) || games[0];
       app.slug = app.game.slug;
+      app.kinds = await import("./game-kinds.js");
       if (app.game.kind === "smash")
         app.smashCatalog = await app.api("catalogs/smash");
       return app;

@@ -1,25 +1,32 @@
 // Field names match the totals used by the standings and qualification engines.
 export function statCatalog(kind) {
-  const football = kind === "fc",
+  const madden = kind === "madden",
+    football = kind === "fc" || madden,
     tennis = kind === "tennis",
     smash = kind === "smash";
   const catalog = {
-    played: ["P", "Matches played"],
+    played: [madden ? "GP" : "P", madden ? "Games played" : "Matches played"],
     w: ["W", "Wins"],
-    ...(football ? { d: ["D", "Draws"] } : {}),
+    ...(football ? { d: madden ? ["T", "Ties"] : ["D", "Draws"] } : {}),
     l: ["L", "Losses"],
     pct: ["PCT", "Win percentage"],
-    for: football
+    for: madden
+      ? ["PF", "Points for"]
+      : football
       ? ["GF", "Goals scored"]
       : tennis
         ? ["SW", "Sets won"]
         : ["GW", "Games won"],
-    against: football
+    against: madden
+      ? ["PA", "Points against"]
+      : football
       ? ["GA", "Goals against"]
       : tennis
         ? ["SL", "Sets lost"]
         : ["GL", "Games lost"],
-    difference: football
+    difference: madden
+      ? ["DIFF", "Point differential"]
+      : football
       ? ["GD", "Goal difference"]
       : tennis
         ? ["SD", "Set difference"]
@@ -51,6 +58,8 @@ export function defaultColumns(kind) {
   const record = ["played", "w", ...(kind === "fc" ? ["d"] : []), "l"];
   if (kind === "fc")
     return [...record, "for", "against", "difference", "points"];
+  if (kind === "madden")
+    return ["played", "w", "l", "d", "pct", "for", "against", "difference", "points"];
   if (kind === "tennis" || kind === "smash")
     return [...record, "pct", "difference", "points_difference"];
   return [
@@ -66,6 +75,7 @@ export function defaultColumns(kind) {
 
 export function defaultTiebreaks(kind) {
   if (kind === "fc") return ["difference", "for", "head_to_head"];
+  if (kind === "madden") return ["head_to_head", "difference", "for"];
   if (kind === "smash" || kind === "tennis")
     return ["difference", "points_difference", "head_to_head"];
   return ["points_difference", "points_for", "head_to_head"];

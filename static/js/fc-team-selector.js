@@ -1,6 +1,7 @@
+import { teamCategories, categoryLabel } from "./game-kinds.js";
+
 const key = (value) => String(value || "").normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const categoryOf = (team) => team.gender.toLowerCase();
-const categoryLabel = (value) => value.charAt(0).toUpperCase() + value.slice(1);
 
 export function footballStars(overall) {
   if (overall == null) return "";
@@ -12,7 +13,10 @@ export function footballStars(overall) {
   return `<span class="fc-team-stars" role="img" aria-label="${rating} out of 5 stars">${stars}</span>`;
 }
 
-export function showTeamSelector(dialog, { catalog, sides, focusSide, flagFor, apply }) {
+export function showTeamSelector(dialog, { catalog, sides, focusSide, flagFor, apply, kind = "fc" }) {
+  // Madden catalogs store the conference in nation and the division in league.
+  const madden = kind === "madden";
+  const known = teamCategories(kind);
   const { $, esc, select } = UI;
   const root = $("#team-selector", dialog);
   const confirm = $("#team-apply", dialog);
@@ -27,15 +31,15 @@ export function showTeamSelector(dialog, { catalog, sides, focusSide, flagFor, a
     const label = side === 0 ? "Home" : "Away";
     const name = label.toLowerCase();
     const clubs = initial?.archived ? [...catalog, initial] : catalog;
-    const genders = [...new Set(["men", "women", ...clubs.map(categoryOf)])];
+    const genders = [...new Set([...known, ...clubs.map(categoryOf)])];
     const fieldName = (field) => `team-${name}-${field}`;
     section.innerHTML = `
       <header class="fc-team-side-head"><strong>${label}</strong><span>${esc(player || "Player " + (side + 1))}</span></header>
       <div class="fc-team-filters">
         ${select("Category", fieldName("category"), genders.map((item) => [item, categoryLabel(item)]),
-          initial ? categoryOf(initial) : "men")}
-        ${select("Country", fieldName("country"), [], "")}
-        ${select("League", fieldName("league"), [], "")}
+          initial ? categoryOf(initial) : known[0])}
+        ${select(madden ? "Conference" : "Country", fieldName("country"), [], "")}
+        ${select(madden ? "Division" : "League", fieldName("league"), [], "")}
       </div>
       <div class="fc-team-stage">
         <button class="fc-team-arrow" type="button" data-club-step="-1" aria-label="Previous ${name} club">‹</button>
@@ -82,7 +86,7 @@ export function showTeamSelector(dialog, { catalog, sides, focusSide, flagFor, a
       $("[data-overall]", section).textContent = team?.overall ?? "—";
       $("[data-stars]", section).innerHTML = footballStars(team?.overall);
       for (const arrow of arrows) arrow.disabled = choices.length < 2;
-      const image = filters.country ? flagFor({ nation: filters.country }) : "";
+      const image = filters.country && !madden ? flagFor({ nation: filters.country }) : "";
       flag.hidden = !image;
       if (image) flag.src = image;
       country.classList.toggle("has-team-flag", Boolean(image));
@@ -90,7 +94,7 @@ export function showTeamSelector(dialog, { catalog, sides, focusSide, flagFor, a
     }
     function refresh(preferred) {
       filters.country = options(country, categoryClubs().map((team) => team.nation), filters.country, "All");
-      filters.league = options(league, countryClubs().map((team) => team.league), filters.league, "All leagues");
+      filters.league = options(league, countryClubs().map((team) => team.league), filters.league, madden ? "All divisions" : "All leagues");
       choices = filtered();
       show(choices.find((team) => team.id === preferred?.id) || choices[0]);
     }

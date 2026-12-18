@@ -36,7 +36,7 @@ export function nationalityFlags(profile) {
 export function renderProfileFlairs(profile, kind) {
   const { esc } = UI;
   const fields = [
-    ...(kind === "fc" ? [["favoriteTeam", "Favourite team"]] : []),
+    ...(kind === "fc" || kind === "madden" ? [["favoriteTeam", "Favourite team"]] : []),
     ...(kind === "smash"
       ? [
           ["tag", "Smash tag"],

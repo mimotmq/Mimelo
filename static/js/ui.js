@@ -775,7 +775,9 @@
     ]
       .filter(Boolean)
       .join(" · ");
-    const separator = s.aet && !s.pens
+    const separator = s.ot
+      ? '<span class="fc-score-separator">-<small class="fc-extra-time">OT</small></span>'
+      : s.aet && !s.pens
       ? '<span class="fc-score-separator">-<small class="fc-extra-time">a.e.t.</small></span>'
       : "-";
     if (options.headline) {
@@ -787,7 +789,7 @@
       ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small>-<small>(${s.pens[1]})</small> ${m.b_score}${redCards(s.redCards?.[1])}</span>`
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
     const player = (n) => sideWithPhotos(n, false);
-    return `<div class="match-summary fc-scoreline${s.aet && !s.pens ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
+    return `<div class="match-summary fc-scoreline${(s.aet && !s.pens) || s.ot ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;
   }
   function redCards(count) {
     const n = Number.isInteger(count) ? Math.max(0, Math.min(5, count)) : 0;
@@ -1118,7 +1120,7 @@
   }
 
   window.UI = {
-    hasDoubles: (kind) => ["tennis", "smash", "pickleball", "fc"].includes(kind),
+    hasDoubles: (kind) => ["tennis", "smash", "pickleball", "fc", "madden"].includes(kind),
     $,
     $$,
     esc,
@@ -1170,7 +1172,7 @@
     const appearance = document.createElement("link");
     appearance.rel = "stylesheet";
     appearance.href =
-      "css/appearance.css?v=league-readability";
+      "css/appearance.css?v=league-readability-madden";
     await new Promise((resolve, reject) => {
       appearance.onload = resolve;
       appearance.onerror = () =>
@@ -1265,6 +1267,7 @@
         tt: "table-tennis",
         smash: "smash",
         pickleball: "pickleball",
+        madden: "madden27",
       }[g.kind];
     }
     text("[data-game-label]", g.name);

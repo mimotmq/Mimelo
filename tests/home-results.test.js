@@ -46,7 +46,7 @@ test("homepage loops overview scorecards with club crests, per-game fighters, wa
   t.after(() => browser.close());
   const initial = await browser.newPage({ javaScriptEnabled: false });
   await initial.goto(base);
-  assert.equal(await initial.locator("main .games-grid .game-card").count(), 6);
+  assert.equal(await initial.locator("main .games-grid .game-card").count(), 7);
   assert.equal(await initial.locator("main .last-approved-band").count(), 1);
   await initial.close();
   const page = await browser.newPage({
@@ -515,7 +515,7 @@ test("a view-only account can request a game and a site admin can review it", as
   await request.getByLabel("Message for the admin (optional)").fill("We already have six players.");
   await request.getByRole("button", { name: "Send request" }).click();
   await page.getByRole("status").filter({ hasText: "Game request sent" }).waitFor();
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM games").get().n, 5);
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM games").get().n, 6);
   const adminPage = await browser.newPage();
   const login = await adminPage.request.post(base + "/api/login", {
     headers, data: { identity: admin.handle, password },

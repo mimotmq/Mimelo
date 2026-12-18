@@ -502,7 +502,7 @@ APP.run(async () => {
           )
           .join(
             "",
-          )}</div><button class="btn btn-outline">Save weights for future competitions</button></form>${g.kind === "fc" ? '<hr><h3>Team catalog</h3><div class="form-actions">' + button("Add team", "add-team") + '<label class="btn btn-outline">Import CSV / XLSX<input type="file" id="catalog-import" accept=".csv,.xlsx" hidden></label>' + button("Remove teams", "remove-teams") + '</div><p class="hint">Columns: code, name, overall, nation, league, gender. Empty overall values block Elo checkoff until supplied.</p><input class="input" type="search" id="catalog-search" placeholder="Search teams" aria-label="Search team catalog">' + select("Catalog view", "catalog-view", [["0", "Active teams"], ["1", "Removed teams"]], "0") + '<div id="catalog-table"></div>' : ""}<p id="admin-message" class="hint" role="alert"></p>`,
+          )}</div><button class="btn btn-outline">Save weights for future competitions</button></form>${APP.kinds.isTeamKind(g.kind) ? '<hr><h3>Team catalog</h3><div class="form-actions">' + button("Add team", "add-team") + '<label class="btn btn-outline">Import CSV / XLSX<input type="file" id="catalog-import" accept=".csv,.xlsx" hidden></label>' + button("Remove teams", "remove-teams") + '</div><p class="hint">' + (g.kind === "madden" ? 'Columns: code, name, overall, nation (conference), league (division), category (current, all-time, classic or pro-bowl). Codes must be unique, for example KC, KC-AT, CHI-85. Empty overall values block Elo checkoff until supplied.' : 'Columns: code, name, overall, nation, league, gender. Empty overall values block Elo checkoff until supplied.') + '</p><input class="input" type="search" id="catalog-search" placeholder="Search teams" aria-label="Search team catalog">' + select("Catalog view", "catalog-view", [["0", "Active teams"], ["1", "Removed teams"]], "0") + '<div id="catalog-table"></div>' : ""}<p id="admin-message" class="hint" role="alert"></p>`,
       );
     $("[data-action=recalculate]", d).onclick = async () => {
       try {
@@ -528,13 +528,14 @@ APP.run(async () => {
         $("#admin-message", d).textContent = e.message;
       }
     };
-    if (["fc", "smash"].includes(g.kind)) {
+    if (["fc", "madden", "smash"].includes(g.kind)) {
       const images = document.createElement("section");
-      images.innerHTML = `<hr><h3>Match images</h3><p class="sub">${g.kind === "fc" ? "Upload a badge once and reuse it for any club in the catalog." : "Upload character stock icons by character ID and stage photos by stage ID. Stage photos also apply to team matches."}</p><div class="form-actions">${button("Manage images", "manage-images")}</div>`;
+      images.innerHTML = `<hr><h3>Match images</h3><p class="sub">${APP.kinds.isTeamKind(g.kind) ? "Upload a badge once and reuse it for any team in the catalog." : "Upload character stock icons by character ID and stage photos by stage ID. Stage photos also apply to team matches."}</p><div class="form-actions">${button("Manage images", "manage-images")}</div>`;
       $("#weight-form", d).after(images);
       $("[data-action=manage-images]", images).onclick = () => manageImages(g);
     }
-    if (g.kind !== "fc") return;
+    if (!APP.kinds.isTeamKind(g.kind)) return;
+    const madden = g.kind === "madden";
     const teamForm = (t) =>
       UI.formDialog(
         t ? "Edit team" : "Add team",
@@ -553,16 +554,13 @@ APP.run(async () => {
             "number",
             'min="0" max="100" step="0.1"',
           ) +
-          field("Nation", "nation", t?.nation || "") +
-          field("League", "league", t?.league || "") +
+          field(madden ? "Conference" : "Nation", "nation", t?.nation || "") +
+          field(madden ? "Division" : "League", "league", t?.league || "") +
           select(
             "Category",
             "gender",
-            [
-              ["men", "Men"],
-              ["women", "Women"],
-            ],
-            t?.gender || "men",
+            APP.kinds.teamCategories(g.kind).map((value) => [value, APP.kinds.categoryLabel(value)]),
+            t?.gender || APP.kinds.teamCategories(g.kind)[0],
           ),
         async (f) => {
           await APP.api("teams/" + slug, Object.fromEntries(f));
@@ -651,11 +649,11 @@ APP.run(async () => {
   async function manageImages(g) {
     const d = UI.dialog(
       g.name + " match images",
-      `<p>Choose an entry and upload a PNG, JPEG, or WebP image (up to 5 MB). Transparent PNGs work well for badges and stock icons.</p>${g.kind === "fc" ? "<p>Use an existing badge for teams that share a crest. Uploading or unlinking changes all EA FC editions with this team code and gender; other linked teams keep their badge.</p>" + button("Bulk import crests", "bulk-badges") : ""}${select(
+      `<p>Choose an entry and upload a PNG, JPEG, or WebP image (up to 5 MB). Transparent PNGs work well for badges and stock icons.</p>${APP.kinds.isTeamKind(g.kind) ? "<p>Use an existing badge for teams that share a crest. Uploading or unlinking changes every edition with this team code and category; other linked teams keep their badge.</p>" + button(g.kind === "madden" ? "Bulk import logos" : "Bulk import crests", "bulk-badges") : ""}${select(
         "Image type",
         "image-kind",
-        g.kind === "fc"
-          ? [["team", "Team badges"]]
+        APP.kinds.isTeamKind(g.kind)
+          ? [["team", g.kind === "madden" ? "Team logos" : "Team badges"]]
           : [
               ["fighter", "Character stock icons"],
               ["stage", "Stage photos"],
@@ -684,7 +682,7 @@ APP.run(async () => {
             )
             .join("") ||
           UI.empty(
-            g.kind === "fc"
+            APP.kinds.isTeamKind(g.kind)
               ? "No teams found. Add or import teams in the team catalog first."
               : "No matching entries.",
           );
@@ -757,8 +755,16 @@ APP.run(async () => {
   function bulkBadges(g, saved) {
     const base = `games/${g.slug}/badge-import`,
       d = UI.dialog(
-        g.name + " bulk crest import",
-        `<p>Import crests into the EA FC catalog. Existing badge assignments are kept.</p>
+        g.name + (g.kind === "madden" ? " bulk logo import" : " bulk crest import"),
+        g.kind === "madden"
+          ? `<p>Import logos into the ${UI.esc(g.name)} catalog. Existing logo assignments are kept.</p>
+        <ol><li>Run <code>npm run madden-logos</code> on the server machine. It downloads the NFL franchise logos and writes <code>artifacts/madden27-logos.zip</code>; Current and All-Time teams share each franchise logo.</li>
+        <li>Classic teams are listed without images. Add throwback logos to the ZIP's <code>mapping.csv</code> by filename, or upload them one at a time under Manage images.</li></ol>
+        <p>Match by exact team code and category. Limits: 25 MB ZIP, 5 MB per image.</p>
+        <div class="field"><label for="badge-zip">Logo ZIP</label><input id="badge-zip" type="file" accept=".zip,application/zip"></div>
+        <div class="form-actions">${button("Preview ZIP", "preview-badges", "disabled")}${button("Apply ready logos", "apply-badges", "disabled")}</div>
+        <p id="bulk-message" class="hint" role="status" aria-live="polite"></p><div id="bulk-preview"></div>`
+          : `<p>Import crests into the EA FC catalog. Existing badge assignments are kept.</p>
         <ol><li><a class="btn btn-outline btn-sm" href="/api/${base}/template" download>Download team mapping CSV</a></li>
         <li><a class="btn btn-outline btn-sm" href="/api/${base}/helper" download>Download browser helper</a> Unzip it, open <code>chrome://extensions</code> or <code>edge://extensions</code>, enable Developer mode, then choose <b>Load unpacked</b> and select the helper folder.</li>
         <li>Open the helper from your browser's extension menu. Load the mapping, enter SoFIFA image IDs or URLs, and download a crest ZIP. Name suggestions from open SoFIFA pages need confirmation. You can also add images already downloaded. Browser access is required; downloads may still be blocked by SoFIFA.</li>

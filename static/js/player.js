@@ -269,12 +269,12 @@ APP.run(async () => {
       const { americanOdds } = await import("./match-overview.js");
       if (current !== comparisonRequest) return;
       const [a, b] = result.sides;
-      const scoreLabel = { fc: "Goals", tennis: "Sets" }[game.kind] || "Games";
+      const scoreLabel = { fc: "Goals", madden: "Points", tennis: "Sets" }[game.kind] || "Games";
       const stat = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
       const stats = [
         stat("Matches played", result.total),
         stat(a.name + " wins", result.wins),
-        ...(game.kind === "fc" || result.draws ? [stat("Draws", result.draws)] : []),
+        ...(game.kind === "fc" || result.draws ? [stat(game.kind === "madden" ? "Ties" : "Draws", result.draws)] : []),
         stat(b.name + " wins", result.losses),
         stat(scoreLabel + " · " + a.name, result.score_for),
         stat(scoreLabel + " · " + b.name, result.score_against),
@@ -284,7 +284,7 @@ APP.run(async () => {
         const percent = probability.toLocaleString(undefined, { style: "percent", maximumFractionDigits: 1 });
         return `<div><dt>${esc(player?.name || "Draw")}</dt><dd>${percent} <small>(${americanOdds(probability)})</small></dd>${player ? `<small>${UI.elo(player)} Elo</small>` : ""}</div>`;
       });
-      if (!offset) comparison.innerHTML = `<section class="comparison-section"><h3>Current Elo odds</h3><p class="hint">${format === "doubles" ? "Compares the two players’ individual doubles ratings. Team odds depend on both partners." : game.kind === "fc" ? "Before penalties, with teams treated as equal." : "Based on current singles ratings."}${result.odds.provisional ? " Includes provisional Elo." : ""}</p><dl class="comparison-stats">${odds.join("")}</dl></section><section class="comparison-section"><h3>Head-to-head record</h3><p class="hint">Accepted results played against each other${format === "doubles" ? " on opposing sides" : ""}.</p><dl class="comparison-stats">${stats.join("")}</dl></section><section id="comparison-matches" class="comparison-section"><h3>Previous matches</h3><div class="table-wrap"><table class="profile-match-table"><thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead><tbody></tbody></table></div></section>`;
+      if (!offset) comparison.innerHTML = `<section class="comparison-section"><h3>Current Elo odds</h3><p class="hint">${format === "doubles" ? "Compares the two players’ individual doubles ratings. Team odds depend on both partners." : game.kind === "fc" ? "Before penalties, with teams treated as equal." : game.kind === "madden" ? "Including overtime, with teams treated as equal." : "Based on current singles ratings."}${result.odds.provisional ? " Includes provisional Elo." : ""}</p><dl class="comparison-stats">${odds.join("")}</dl></section><section class="comparison-section"><h3>Head-to-head record</h3><p class="hint">Accepted results played against each other${format === "doubles" ? " on opposing sides" : ""}.</p><dl class="comparison-stats">${stats.join("")}</dl></section><section id="comparison-matches" class="comparison-section"><h3>Previous matches</h3><div class="table-wrap"><table class="profile-match-table"><thead><tr><th>Date</th><th>Match</th><th>Competition</th><th>Status</th><th>Elo change</th></tr></thead><tbody></tbody></table></div></section>`;
       const meetings = $("#comparison-matches");
       renderMatches($("tbody", meetings), result.rows);
       if (result.total > result.limit || offset) UI.pager(meetings, result, compare);
@@ -333,7 +333,9 @@ APP.run(async () => {
         : "Awaiting first Elo checkoff",
     );
     const statistics = [
-      game.kind === "fc"
+      game.kind === "madden"
+        ? [book.w + "–" + book.l + (book.d ? "–" + book.d : ""), book.d ? "Game W–L–T" : "Game W–L"]
+        : game.kind === "fc"
         ? [book.w + "–" + book.d + "–" + book.l, "Match W–D–L"]
         : [book.w + "–" + book.l, "Match W–L"],
       [total, "Recorded " + format + " matches"],

@@ -165,7 +165,7 @@ test("template screens and live workflows at desktop and mobile widths", async (
       await visit(path);
       await noOverflow();
     }
-    for (const game of ["eafc27", "tennis", "tt", "smash"]) {
+    for (const game of ["eafc27", "madden27", "tennis", "tt", "smash"]) {
       await visit("/game.html?game=" + game);
       await noOverflow();
       await page.screenshot({
@@ -782,4 +782,74 @@ test("game banners adapt to the view and dark mode shares neutral surfaces", asy
     }
   }
   assert.deepEqual(errors, []);
+});
+
+test("Madden appears after EA FC and records a final score with teams and overtime", async (t) => {
+  const app = await createApp({ database: ":memory:" });
+  t.after(() => app.close());
+  await app.listen({ port: 0, host: "127.0.0.1" });
+  const base = "http://127.0.0.1:" + app.server.address().port;
+  const pw = await passwordHash("MaddenPassword!");
+  const users = [0, 1].map((i) =>
+    register(app.db, { name: "Madden Player " + i, handle: "madden" + i }, pw, null, i === 0));
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const ready = () => page.waitForFunction(() => document.body.dataset.ready === "true");
+  await page.goto(base + "/");
+  await ready();
+  const cards = await page.locator(".games-grid a.game-card").evaluateAll((links) =>
+    links.map((link) => new URL(link.href).searchParams.get("game") || "eafc27"));
+  assert.deepEqual(cards.slice(0, 2), ["eafc27", "madden27"]);
+  await page.evaluate(async () => {
+    const session = await APP.api("login", { identity: "madden0", password: "MaddenPassword!" });
+    APP.csrf = session.csrf;
+    // The 66 catalog teams are seeded; classic teams are added by admins.
+    await APP.api("teams/madden27", { code: "CHI-85", name: "1985 Chicago Bears", overall: 95, nation: "NFC", league: "NFC Central", category: "classic" });
+  });
+  await page.goto(base + "/game.html?game=madden27&view=record");
+  await ready();
+  assert.equal(await page.evaluate(() => document.body.dataset.game), "madden27");
+  assert.equal(await page.locator("#r-pens").count(), 0);
+  assert.equal(await page.locator("#r-red1").count(), 0);
+  assert.match(await page.locator("#r-aet + .check-copy").innerText(), /overtime/i);
+  await choosePlayer(page, "#r-p2", users[1].player_id);
+  const selector = page.getByRole("dialog", { name: "Select teams" });
+  const home = selector.getByRole("region", { name: "Home team" });
+  const away = selector.getByRole("region", { name: "Away team" });
+  await page.locator("#team-btn1").click();
+  await selector.waitFor({ state: "visible" });
+  assert.deepEqual(await home.getByLabel("Category").locator("option").allTextContents(),
+    ["Current", "All-Time", "Classic", "Pro Bowl"]);
+  await home.getByLabel("Conference").selectOption("AFC");
+  await home.getByRole("heading", { name: "Baltimore Ravens" }).waitFor();
+  await home.getByText("Find a team", { exact: true }).click();
+  await home.getByRole("searchbox", { name: "Search home teams by name or code" }).fill("Chiefs");
+  await home.getByRole("button", { name: "Kansas City Chiefs", exact: true }).click();
+  await home.getByRole("heading", { name: "Kansas City Chiefs" }).waitFor();
+  // Bundled franchise logo and EA launch overall.
+  assert.match(await home.locator(".fc-team-crest img").getAttribute("src"), /assets\/madden\/kc\.webp$/);
+  assert.match(await home.locator(".fc-team-rating").innerText(), /84/);
+  await away.getByLabel("Category").selectOption("classic");
+  await away.getByRole("heading", { name: "1985 Chicago Bears" }).waitFor();
+  await away.getByLabel("Category").selectOption("current");
+  await away.getByLabel("Conference").selectOption("NFC");
+  await away.getByText("Find a team", { exact: true }).click();
+  await away.getByRole("searchbox", { name: "Search away teams by name or code" }).fill("49ers");
+  await away.getByRole("button", { name: "San Francisco 49ers", exact: true }).click();
+  await away.getByRole("heading", { name: "San Francisco 49ers" }).waitFor();
+  await selector.getByRole("button", { name: "Use these teams" }).click();
+  await page.locator("#r-s1").fill("27");
+  await page.locator("#r-s2").fill("24");
+  await page.locator("#r-aet").check();
+  await page.waitForFunction(() =>
+    document.querySelector("#sum-elo-note").textContent.includes("Estimate"));
+  await page.locator("#record-form button[type=submit]").click();
+  await page.waitForURL(/match=/);
+  await ready();
+  const saved = app.db.prepare("SELECT a_score,b_score,score FROM matches WHERE game='madden27'").get();
+  assert.deepEqual([saved.a_score, saved.b_score, JSON.parse(saved.score).ot], [27, 24, true]);
+  const overview = page.locator("dialog[open]");
+  assert.match(await overview.innerText(), /84\s*OVR/);
+  assert.match(await overview.innerText(), /OT/);
 });

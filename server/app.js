@@ -1,4 +1,5 @@
 import { validateConferences, conferenceSchedule } from "./conferences.js";
+import { MADDEN_GAME, maddenLogo } from "./madden-catalog.js";
 import { createHash } from "node:crypto";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -45,7 +46,9 @@ import {
   audit,
   notify,
   supportsDoubles,
+  gameOrder,
 } from "./db.js";
+import { isTeamKind, teamCategories, KIND_RULES } from "../static/js/game-kinds.js";
 import {
   token,
   hash,
@@ -550,6 +553,7 @@ export async function createApp(options = {}) {
     db
       .prepare("SELECT * FROM games")
       .all()
+      .sort((a, b) => gameOrder(a.slug) - gameOrder(b.slug))
       .map((g) => ({
         ...g,
         weights: json(g.weights),
@@ -704,7 +708,7 @@ export async function createApp(options = {}) {
         "SELECT l.*,m.submitted,m.played_at FROM ledger l JOIN matches m ON m.id=l.match_id WHERE l.player_id=? AND m.game=? AND m.format=? ORDER BY (SELECT position FROM match_chronology WHERE id=m.id) DESC LIMIT 200",
       )
       .all(id, g.slug, format);
-    const details = g.kind === "fc"
+    const details = isTeamKind(g.kind)
       ? footballPlayerStats(db, id, g.slug, format)
       : g.kind === "smash"
         ? smashPlayerStats(db, id, g.slug, format)
@@ -715,7 +719,7 @@ export async function createApp(options = {}) {
       history,
       teams: [],
       ...details,
-      ...(["tennis", "pickleball", "fc"].includes(g.kind) && format === "doubles"
+      ...(["tennis", "pickleball", "fc", "madden"].includes(g.kind) && format === "doubles"
         ? { partners: doublesPartners(db, id, g.slug).map((p) => playerFor(req.user, p)) }
         : {}),
       ...ratingProgress(db, g.slug, format, id),
@@ -818,11 +822,14 @@ export async function createApp(options = {}) {
   });
   app.get("/api/teams/:game/selection", async (req) => {
     const slug = req.params.game;
-    assert(game(slug).kind === "fc", "Team catalogs are for EA FC.");
+    assert(isTeamKind(game(slug).kind), "This game has no team catalog.");
     return db.prepare(`SELECT t.id,t.code,t.name,t.overall,t.nation,t.league,t.gender,b.image
       FROM teams t LEFT JOIN team_badge_links l ON l.code=t.code AND l.gender=t.gender
       LEFT JOIN team_badges b ON b.id=l.badge_id
-      WHERE t.game=? AND t.archived=0 ORDER BY t.name COLLATE NOCASE,t.id`).all(slug);
+      WHERE t.game=? AND t.archived=0 ORDER BY t.name COLLATE NOCASE,t.id`).all(slug)
+      .map((team) => team.image || slug !== MADDEN_GAME
+        ? team
+        : { ...team, image: maddenLogo(team.code) });
   });
   app.get("/api/teams/:game/:id", async (req) => {
     const t = db
@@ -877,7 +884,17 @@ export async function createApp(options = {}) {
     };
   });
   function saveTeam(g, t) {
-    assert(game(g).kind === "fc", "Team catalogs are for EA FC.");
+    const kind = game(g).kind;
+    assert(isTeamKind(kind), "This game has no team catalog.");
+    const categories = teamCategories(kind),
+      // EA FC keeps its catalog values as supplied; other games use fixed categories.
+      category = kind === "fc"
+        ? String(t.gender || "men")
+        : String(t.category || t.gender || "").trim().toLowerCase() || categories[0];
+    assert(
+      kind === "fc" || categories.includes(category),
+      `Team category must be one of: ${categories.join(", ")}.`,
+    );
     const code = textValue(String(t.code || ""), 40),
       name = textValue(String(t.name || ""), 120),
       overall =
@@ -896,7 +913,7 @@ export async function createApp(options = {}) {
       overall,
       String(t.nation || "").slice(0, 80),
       String(t.league || "").slice(0, 100),
-      String(t.gender || "men").slice(0, 20),
+      category.slice(0, 20),
       Date.now(),
     );
   }
@@ -951,8 +968,9 @@ export async function createApp(options = {}) {
     return { imported: rows.length };
   });
   function removalCategory(slug, gender) {
-    assert(game(slug).kind === "fc", "Team catalogs are for EA FC.");
-    assert(gender === "men" || gender === "women", "Choose a team category.");
+    const kind = game(slug).kind;
+    assert(isTeamKind(kind), "This game has no team catalog.");
+    assert(teamCategories(kind).includes(gender), "Choose a team category.");
     return gender;
   }
   app.post("/api/teams/:game/removal/preview", async (req) => {
@@ -1136,13 +1154,15 @@ export async function createApp(options = {}) {
     const ratings = Object.fromEntries(
       ratingRows.map((r) => [r.entry_id, r.elo]),
     );
-    const football = game(c.game).kind === "fc";
+    const kind = game(c.game).kind,
+      football = isTeamKind(kind);
     const history = db
       .prepare(
         "SELECT COUNT(*) n,COALESCE(SUM(outcome=0.5),0) draws FROM matches WHERE game=? AND status='accepted' AND forfeit=0",
       )
       .get(c.game);
-    const drawRate = (history.draws + 2) / (history.n + 10);
+    const drawRate =
+      (history.draws + 10 * (KIND_RULES[kind]?.drawPrior ?? 0.2)) / (history.n + 10);
     const signature = createHash("sha256")
       .update(JSON.stringify([c, ratings, drawRate]))
       .digest("hex");
@@ -1491,7 +1511,7 @@ export async function createApp(options = {}) {
       const c = getCompetition(db, req.params.id);
       assert(organizer(db, user, c), "Organizer access required.", 403);
       const kind = game(c.game).kind;
-      assert(kind !== "fc", "This game does not use best-of scoring.");
+      assert(!isTeamKind(kind), "This game does not use best-of scoring.");
       assert(c.state === "active", "This competition is not active.", 409);
       const values = req.body?.bestOfByStage;
       assert(values && typeof values === "object" && !Array.isArray(values), "Choose valid best-of overrides.");

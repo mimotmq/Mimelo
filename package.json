@@ -13,7 +13,8 @@
     "verify:templates": "node scripts/verify-templates.js",
     "admin": "node scripts/admin.js",
     "backup": "node scripts/backup.js",
-    "crest-helper": "node scripts/crest-helper.js"
+    "crest-helper": "node scripts/crest-helper.js",
+    "madden-logos": "node scripts/madden-logos.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

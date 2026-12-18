@@ -115,7 +115,7 @@ test("global profiles show real game records, nationalities use flags, and admin
           arrows: card.querySelectorAll(".game-card-cta svg").length,
         })),
       );
-    assert.equal(geometry.length, 6);
+    assert.equal(geometry.length, 7);
     for (const card of geometry) {
       assert(Math.abs(card.width - geometry[0].width) <= 1);
       assert(Math.abs(card.height - geometry[0].height) <= 1);

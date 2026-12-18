@@ -1,4 +1,5 @@
 import { assert, integer } from "./db.js";
+import { scoreMargin } from "../static/js/game-kinds.js";
 const n = (v, max = 200) => integer(v, 0, max);
 const race = (a, b, target) =>
   Math.max(a, b) >= target &&
@@ -57,7 +58,25 @@ export function validateScore(
     winner = null,
     outcome = 0.5,
     margin = 1;
-  if (kind === "fc") {
+  if (kind === "madden") {
+    assert(
+      s.pens == null && s.redCards == null && s.aet == null,
+      "Madden results use a final score with an optional overtime flag.",
+    );
+    a = n(s.a, 199);
+    b = n(s.b, 199);
+    s.a = a;
+    s.b = b;
+    s.ot = !!s.ot;
+    assert(
+      Number.isInteger(s.teamA) && Number.isInteger(s.teamB),
+      "Choose both teams.",
+    );
+    winner = a === b ? null : a > b ? 0 : 1;
+    assert(!knockout || winner !== null, "A knockout game needs a winner.");
+    outcome = a === b ? 0.5 : a > b ? 1 : 0;
+    margin = scoreMargin(kind, a, b);
+  } else if (kind === "fc") {
     if (s.redCards != null) {
       assert(Array.isArray(s.redCards) && s.redCards.length === 2 && s.redCards.every((v) => Number.isInteger(v) && v >= 0 && v <= 5), "Enter between 0 and 5 red cards for each side.");
     }
@@ -109,7 +128,7 @@ export function validateScore(
     } else winner = a === b ? null : a > b ? 0 : 1;
     assert(!knockout || winner !== null, "A knockout match needs a winner.");
     outcome = a === b ? 0.5 : a > b ? 1 : 0;
-    margin = Math.min(1.6, 1 + Math.log2(1 + Math.abs(a - b)) * 0.15);
+    margin = scoreMargin(kind, a, b);
   } else {
     if (kind === "pickleball") validatePickleballFormat(s.bestOf, s.target);
     const lengths =

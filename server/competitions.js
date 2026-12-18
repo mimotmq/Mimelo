@@ -5,6 +5,7 @@ import {
 } from "./conferences.js";
 import { defaultTiebreaks, statCatalog } from "../static/js/standings-stats.js";
 import { assert, integer, json, organizer, audit, notify } from "./db.js";
+import { isTeamKind } from "../static/js/game-kinds.js";
 import { randomInt } from "node:crypto";
 import { catalogImage } from "./catalog-images.js";
 import { playerFor, playerNameFor, profileNationalities } from "./profile.js";
@@ -1017,9 +1018,11 @@ export function standings(
     a.points_difference = a.points_for - a.points_against;
     b.points_difference = b.points_for - b.points_against;
   }
-  const fc =
-    db.prepare("SELECT kind FROM games WHERE slug=?").get(c.game).kind === "fc";
-  return rankTable(rows, completed, c.settings.tieBreaks, fc, null, isStagedLeague(c));
+  // EA FC and Madden record one score per side and allow draws or ties.
+  const scored = isTeamKind(
+    db.prepare("SELECT kind FROM games WHERE slug=?").get(c.game).kind,
+  );
+  return rankTable(rows, completed, c.settings.tieBreaks, scored, null, isStagedLeague(c));
 }
 function qualificationDecisions(db, id) {
   return Object.fromEntries(db.prepare("SELECT pool,entries FROM qualifications WHERE competition_id=?")

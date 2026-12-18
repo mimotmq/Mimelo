@@ -9,6 +9,7 @@ import {
 import { lockBracketPredictions } from "./bracket-predictions.js";
 import { admin, assert, json, audit, notify, integer, supportsDoubles } from "./db.js";
 import { validateScore, eloDelta, ratingK } from "./scoring.js";
+import { isTeamKind } from "../static/js/game-kinds.js";
 import { getCompetition, locked, progress, entries } from "./competitions.js";
 import { organizer } from "./db.js";
 import { ratingProgress, ESTABLISHED_MATCHES } from "./ratings.js";
@@ -87,7 +88,7 @@ export function serializeMatch(db, m, user) {
     smash_games:
       json(m.rules).kind === "smash" ? smashMedia(db, json(m.score)) : [],
     teams:
-      json(m.rules).kind === "fc"
+      isTeamKind(json(m.rules).kind)
         ? [json(m.score).teamA, json(m.score).teamB]
             .map((id) =>
               db
@@ -175,7 +176,7 @@ export function setEloEnabled(db, id, body, user) {
   return serializeMatch(db, getMatch(db, id), user);
 }
 function snapshot(db, m) {
-  if (json(m.rules).kind !== "fc") return null;
+  if (!isTeamKind(json(m.rules).kind)) return null;
   if (m.team_snapshot) return json(m.team_snapshot);
   const s = json(m.score);
   return [s.teamA, s.teamB].map((id) => {
@@ -473,7 +474,7 @@ function prepare(db, game, body, user, correction = null) {
         aggregateFinalRound(db, c.id, c.settings),
       ),
   );
-  if (g.kind === "fc")
+  if (isTeamKind(g.kind))
     validateFootballTeams(db, game, sc.score, correction ? json(correction.score) : undefined);
   const w = c?.settings.weights || json(g.weights);
   const rules = {
@@ -516,7 +517,7 @@ export function preview(db, game, body, user) {
     })),
   );
   let overalls = null;
-  if (rules.kind === "fc")
+  if (isTeamKind(rules.kind))
     overalls = [sc.score.teamA, sc.score.teamB].map(
       (id) =>
         db.prepare("SELECT overall FROM teams WHERE id=?").get(id)?.overall,
@@ -750,7 +751,7 @@ export function edit(db, id, body, user, voided = false) {
         aggregateFinalRound(db, c.id, c.settings),
       ),
   );
-  if (json(m.rules).kind === "fc")
+  if (isTeamKind(json(m.rules).kind))
     validateFootballTeams(db, m.game, sc.score, previousScore);
   const playedAt =
     body.played_at === undefined ? m.played_at : playedTime(body.played_at);
