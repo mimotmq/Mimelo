@@ -98,6 +98,7 @@ import {
 } from "./matches.js";
 import { youtubeVideoId } from "./youtube-recap.js";
 const root = resolve(import.meta.dirname, "..");
+const MAX_PENDING_REQUESTS = 3;
 function hideProfilePhotos(value) {
   if (Array.isArray(value)) return value.map(hideProfilePhotos);
   if (!value || typeof value !== "object") return value;
@@ -494,6 +495,8 @@ export async function createApp(options = {}) {
       !db.prepare("SELECT 1 FROM accounts WHERE handle=?").get(handle),
       "Handle already in use.",
     );
+    const open = db.prepare("SELECT COUNT(*) n FROM requests WHERE account_id=? AND kind='handle' AND state='pending'").get(u.id).n;
+    assert(open < MAX_PENDING_REQUESTS, `You can have ${MAX_PENDING_REQUESTS} handle requests waiting at a time.`, 429);
     db.prepare(
       "INSERT INTO requests(kind,account_id,payload,created) VALUES('handle',?,?,?)",
     ).run(u.id, JSON.stringify({ handle }), Date.now());
@@ -508,6 +511,8 @@ export async function createApp(options = {}) {
       const pending = db.prepare(`SELECT 1 FROM requests WHERE account_id=? AND kind='game'
         AND state='pending' AND json_extract(payload,'$.name') = ? COLLATE NOCASE`).get(user.id, name);
       assert(!pending, "You already have a pending request for this game.", 409);
+      const open = db.prepare("SELECT COUNT(*) n FROM requests WHERE account_id=? AND kind='game' AND state='pending'").get(user.id).n;
+      assert(open < MAX_PENDING_REQUESTS, `You can have ${MAX_PENDING_REQUESTS} game requests waiting at a time.`, 429);
       db.prepare("INSERT INTO requests(kind,account_id,payload,created) VALUES('game',?,?,?)")
         .run(user.id, JSON.stringify({ name, note: note.trim() }), Date.now());
       notify(db, null, [], "game-request", "New game request: " + name, "admin.html?view=people#game-requests");

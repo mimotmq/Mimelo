@@ -2,8 +2,10 @@ APP.run(async () => {
   const { $, $$, text, esc, toast } = UI;
   const next = APP.params.get("next");
   const target = new URL(next || "/", location.origin);
+  // Only a same-origin path: "//host" or "/\\host" would leave the site.
+  const path = target.pathname + target.search;
   const destination =
-    target.origin === location.origin ? target.pathname + target.search : "/";
+    target.origin === location.origin && !/^\/[\/\\]/.test(path) ? path : "/";
   $("#reg-email").required = false;
   $("#reg-password").minLength = 8;
   $("#reg-handle").autocomplete = "username";

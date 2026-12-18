@@ -7,6 +7,7 @@ import JSZip from "jszip";
 import { parse } from "csv-parse/sync";
 import sharp from "sharp";
 import { assert, audit } from "./db.js";
+import { assertBadgeScope } from "./catalog-images.js";
 import { isTeamKind } from "../static/js/game-kinds.js";
 
 const require = createRequire(import.meta.url);
@@ -20,11 +21,17 @@ const columns = [
   "file",
   "badge_id",
 ];
+// A leading =, +, -, @, tab or CR makes a spreadsheet read the cell as a
+// formula: the export prefixes an apostrophe, and the import removes it.
+const FORMULA = /^[=+\-@\t\r]/;
+const cell = (v) => {
+  const text = String(v);
+  return '"' + (FORMULA.test(text) ? "'" + text : text).replaceAll('"', '""') + '"';
+};
+const uncell = (v) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
 const csv = (rows) =>
   [columns, ...rows.map((r) => columns.map((c) => r[c] ?? ""))]
-    .map((row) =>
-      row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(","),
-    )
+    .map((row) => row.map(cell).join(","))
     .join("\r\n") + "\r\n";
 
 // ZIP entries are read into bounded buffers, never extracted to supplied paths.
@@ -109,6 +116,7 @@ async function readArchive(data) {
   const images = new Map();
   let total = 0;
   for (const row of rows) {
+    for (const key of Object.keys(row)) if (typeof row[key] === "string") row[key] = uncell(row[key]);
     row.code = String(row.code || "").trim();
     row.gender = String(row.gender || "men").trim();
     row.file = String(row.file || "").trim();
@@ -378,6 +386,7 @@ export function registerBadgeImport(app, { db, uploads, game, gameAdmin }) {
               );
               ids.set(row.source, id);
             }
+            assertBadgeScope(db, user, row);
             db.prepare(
               "INSERT INTO team_badge_links(code,gender,badge_id) VALUES(?,?,?)",
             ).run(row.code, row.gender, id);

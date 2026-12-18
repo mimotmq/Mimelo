@@ -291,7 +291,9 @@ export function admin(db, user, game) {
   );
 }
 export function organizer(db, user, comp) {
-  return !!user && (user.id === comp.owner || admin(db, user, comp.game));
+  // An account whose approval was revoked keeps no organizer power.
+  return !!user && Boolean(user.approved || user.site_admin) &&
+    (user.id === comp.owner || admin(db, user, comp.game));
 }
 export function notify(db, game, players, kind, message, href) {
   const recipients = db

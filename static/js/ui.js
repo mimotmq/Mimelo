@@ -767,7 +767,7 @@
       const rows = [0, 1]
         .map(
           (n) =>
-            `<div class="tennis-score-row ${m.winner === n ? "match-winner" : ""}"><span class="tennis-score-player"><span title="${side(n)}">${identities(n)}</span></span>${s.games.map((g, i) => `<span class="tennis-score-cell ${g.winner === n ? "set-winner" : ""}">${kind === "smash" ? smashStockScore(m, g, i, n) : (n === 0 ? g.a : g.b) + (g.tb ? "<sup>" + g.tb[n] + "</sup>" : "")}</span>`).join("")}<span class="tennis-score-total">${n === 0 ? m.a_score : m.b_score}</span></div>`,
+            `<div class="tennis-score-row ${m.winner === n ? "match-winner" : ""}"><span class="tennis-score-player"><span title="${side(n)}">${identities(n)}</span></span>${s.games.map((g, i) => `<span class="tennis-score-cell ${g.winner === n ? "set-winner" : ""}">${kind === "smash" ? smashStockScore(m, g, i, n) : esc(n === 0 ? g.a : g.b) + (g.tb ? "<sup>" + esc(g.tb[n]) + "</sup>" : "")}</span>`).join("")}<span class="tennis-score-total">${n === 0 ? m.a_score : m.b_score}</span></div>`,
         )
         .join("");
       return `<div class="${kind === "smash" ? "smash-scoreboard" : "tennis-scoreboard"} ${kind === "tt" ? "tt-scoreboard" : ""}" data-score-games="${cols}" data-score-format="${esc(m.format)}" style="--tennis-set-count:${cols};--tennis-score-columns:minmax(112px,1.8fr) repeat(${cols},minmax(24px,.4fr)) 30px" aria-label="${esc(kind)} scorecard"><div class="tennis-score-row tennis-score-head"><span>${playerLabel}</span>${gameHeadings}<span class="tennis-score-total-head">${totalLabel}</span></div>${rows}${stageReadout}</div>`;
@@ -785,12 +785,12 @@
       ? '<span class="fc-score-separator">-<small class="fc-extra-time">a.e.t.</small></span>'
       : "-";
     if (options.headline) {
-      const goals = (side, total) => `<span class="match-overview-goals" data-side="${side}"><span>${total}${redCards(s.redCards?.[side])}</span>${s.pens ? `<small aria-label="${s.pens[side]} penalties scored">(${s.pens[side]})</small>` : ""}</span>`;
+      const goals = (side, total) => `<span class="match-overview-goals" data-side="${side}"><span>${total}${redCards(s.redCards?.[side])}</span>${s.pens ? `<small aria-label="${esc(s.pens[side])} penalties scored">(${esc(s.pens[side])})</small>` : ""}</span>`;
       return `<span class="score">${goals(0, m.a_score)}<span>${separator}</span>${goals(1, m.b_score)}</span>`;
     }
     if (options.overview) return detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : "";
     const score = s.pens
-      ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${s.pens[0]})</small>-<small>(${s.pens[1]})</small> ${m.b_score}${redCards(s.redCards?.[1])}</span>`
+      ? `<span class="score fc-shootout">${redCards(s.redCards?.[0])}${m.a_score} <small>(${esc(s.pens[0])})</small>-<small>(${esc(s.pens[1])})</small> ${m.b_score}${redCards(s.redCards?.[1])}</span>`
       : `<span class="score">${redCards(s.redCards?.[0])}${m.a_score} ${separator} ${m.b_score}${redCards(s.redCards?.[1])}</span>`;
     const player = (n) => sideWithPhotos(n, false);
     return `<div class="match-summary fc-scoreline${(s.aet && !s.pens) || s.ot ? " fc-after-extra-time" : ""}"><span class="fc-player">${player(0)}</span>${team(0)}${score}${team(1)}<span class="fc-player">${player(1)}</span></div>${detail ? `<div class="muted match-score-detail">${esc(detail)}</div>` : ""}`;

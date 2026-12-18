@@ -759,6 +759,14 @@ export function edit(db, id, body, user, voided = false) {
     body.duration_minutes === undefined
       ? m.duration_minutes
       : durationMinutes(body.duration_minutes);
+  // A player's edit keeps the rules of a staged-league submission.
+  if (!voided && f && c && isStagedLeague(c) && !isAdmin && !organizer(db, user, c)) {
+    const window = stagedFixtureWindow(c, f);
+    assert(Date.now() < window.closes, "This fixture's reporting deadline has passed. Contact the organizer.", 409);
+    const played = playedAt ?? Date.now();
+    assert(played >= window.opens && played < window.closes,
+      "Enter a played time within the fixture's scheduled window.", 409);
+  }
   rewindFixture(db, m);
   const sameTeams = previousScore.teamA === sc.score.teamA && previousScore.teamB === sc.score.teamB;
   db.prepare(

@@ -2,7 +2,7 @@ import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { assert, fail, page, audit } from "./db.js";
+import { assert, fail, page, audit, admin } from "./db.js";
 import { isTeamKind } from "../static/js/game-kinds.js";
 import { MADDEN_GAME, maddenLogo } from "./madden-catalog.js";
 
@@ -50,6 +50,14 @@ function teamBadge(db, team) {
     JOIN team_badges b ON b.id=l.badge_id WHERE l.code=? AND l.gender=?`,
     )
     .get(team.code, team.gender);
+}
+
+// Badge links are shared by every game whose team has the same code and
+// category. Only someone who administers each of those games may change one.
+export function assertBadgeScope(db, user, team) {
+  const games = db.prepare("SELECT DISTINCT game FROM teams WHERE code=? AND gender=?").all(team.code, team.gender);
+  const outside = games.map((row) => row.game).filter((game) => !admin(db, user, game));
+  assert(!outside.length, `This crest is shared with ${outside.join(", ")}, which you do not administer.`, 403);
 }
 
 function linkBadge(db, team, id) {
@@ -184,6 +192,7 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
     const { game: slug, kind, key } = req.params;
     const user = gameAdmin(req, slug);
     const item = entry(slug, kind, key);
+    if (kind === "team") assertBadgeScope(db, user, item);
     const file = await req.file();
     assert(file, "Choose an image.");
     const buffer = await file.toBuffer();
@@ -227,6 +236,7 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
           "Team category changed. Reload and try again.",
           409,
         );
+        assertBadgeScope(db, user, item);
         const badge = db
           .prepare("INSERT INTO team_badges(name,image,updated) VALUES(?,?,?)")
           .run(item.name + " · " + item.gender, image, Date.now());
@@ -258,6 +268,7 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
       .get(req.body.badge_id);
     assert(badge, "Badge not found.", 404);
     db.transaction(() => {
+      assertBadgeScope(db, user, item);
       linkBadge(db, item, badge.id);
       audit(db, user, "catalog.badge.link", slug, {
         key,
@@ -273,6 +284,7 @@ export function registerCatalogImages(app, { db, uploads, game, gameAdmin }) {
     const item = entry(slug, kind, key);
     db.transaction(() => {
       if (kind === "team") {
+        assertBadgeScope(db, user, item);
         db.prepare(
           "DELETE FROM team_badge_links WHERE code=? AND gender=?",
         ).run(item.code, item.gender);

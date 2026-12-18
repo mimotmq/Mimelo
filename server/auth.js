@@ -109,6 +109,14 @@ export function register(db, body, hashed, playerId = null, siteAdmin = false) {
   );
   return db.prepare("SELECT * FROM accounts WHERE id=?").get(id);
 }
+// Whether an account may issue a link of this kind right now. getLink asks again
+// at use time, so a link dies with its issuer's role or approval.
+function mayIssue(db, kind, user) {
+  if (!user?.active) return false;
+  if (kind === "invite") return Boolean(user.site_admin || user.approved);
+  if (kind === "reset") return Boolean(user.site_admin);
+  return Boolean(user.site_admin || db.prepare("SELECT 1 FROM game_admins WHERE account_id=?").get(user.id));
+}
 export function issueLink(db, kind, target, user) {
   assert(["claim", "reset", "invite"].includes(kind), "Invalid link type.");
   if (kind === "invite") {
@@ -184,6 +192,8 @@ export function getLink(db, raw, kind) {
     )
     .get(hash(raw), kind, Date.now());
   assert(l, "This link has expired or has already been used.", 410);
+  const issuer = db.prepare("SELECT * FROM accounts WHERE id=?").get(l.issuer);
+  assert(mayIssue(db, l.kind, issuer), "This link is no longer valid.", 410);
   return l;
 }
 export function mergePlayer(db, source, target, user) {

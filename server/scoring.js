@@ -53,6 +53,10 @@ export function validateScore(
       s.scoreAdjustment = s.scoreAdjustment.trim();
     }
   }
+  // Keep only the fields each kind renders: team games score one final line,
+  // and only football records a shootout.
+  if (kind === "fc" || kind === "madden") delete s.games;
+  if (kind !== "fc" && kind !== "madden") delete s.pens;
   let a = 0,
     b = 0,
     winner = null,
@@ -161,6 +165,8 @@ export function validateScore(
       );
       g.a = n(g.a);
       g.b = n(g.b);
+      // Only a tennis set records tiebreak points.
+      if (kind !== "tennis") delete g.tb;
       let w;
       if (kind === "tennis") {
         const deciding = i === s.bestOf - 1;

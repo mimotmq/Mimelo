@@ -14,6 +14,9 @@ export function isRotationLeague(c) {
 export function validateStagedLayout(layout) {
   if (isRotationCalendar(layout.calendar)) return validateRotationLayout(layout);
   const { calendar, conferences, games } = layout;
+  // stagedSchedule builds every fixture up front: bound the quotas before it runs.
+  assert(games && ["division", "conference", "cross"].every((k) => Number.isInteger(games[k]) && games[k] >= 0 && games[k] <= 64),
+    "Enter 0–64 games per category.");
   assert(calendar && Array.isArray(calendar.weeks) && calendar.weeks.length && calendar.weeks.length <= 64,
     "Enter 1–64 game weeks.");
   assert(calendar.weeks.every((week) => week && ["division", "crossover", "swiss", "makeup"].includes(week.kind)),

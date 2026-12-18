@@ -1127,7 +1127,17 @@ function swissRelease(db, c, fixtures, decisions, now) {
 export function advanceStagedLeagues(db, now = Date.now()) {
   const leagues = db.prepare(`SELECT id FROM competitions WHERE state='active'
     AND json_extract(settings,'$.conferenceLayout.preset')=?`).all(STAGED_LEAGUE);
-  for (const { id } of leagues) db.transaction(() => progress(db, getCompetition(db, id), now))();
+  // One league that cannot advance must not hold up the others.
+  const failed = [];
+  for (const { id } of leagues) {
+    try {
+      db.transaction(() => progress(db, getCompetition(db, id), now))();
+    } catch (error) {
+      failed.push({ id, error });
+    }
+  }
+  for (const { id, error } of failed) console.error(`Staged league ${id} could not advance:`, error.message);
+  return failed;
 }
 
 export function progress(db, c, now = Date.now()) {
